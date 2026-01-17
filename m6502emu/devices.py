@@ -21,6 +21,7 @@ class StdioConsole(ConsoleIO):
         self._buffer: list[int] = []
         self._tty_mode: list[int] | None = None
         self._is_tty = sys.stdin.isatty()
+        self._last_was_cr = False
 
     def __enter__(self) -> "StdioConsole":
         if self._is_tty:
@@ -82,7 +83,11 @@ class StdioConsole(ConsoleIO):
     def write_char(self, value: int) -> None:
         byte = value & 0x7F
         if byte == 0x0D:
+            if self._last_was_cr:
+                return
             sys.stdout.buffer.write(b"\r\n")
+            self._last_was_cr = True
         else:
             sys.stdout.buffer.write(bytes([byte]))
+            self._last_was_cr = False
         sys.stdout.buffer.flush()
