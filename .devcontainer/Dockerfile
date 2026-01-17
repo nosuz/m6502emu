@@ -54,7 +54,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     # install python
     python-is-python3 \
     # C compiler and assembler for M6502
-    cc65 \
+    cc65 make \
     # System tools
     locales tzdata \
     # Configure locale
