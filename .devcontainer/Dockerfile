@@ -4,7 +4,7 @@
 #
 # EOF
 
-FROM ubuntu:latest
+FROM ubuntu:latest AS base
 # suppress clear apt cache
 RUN rm -f /etc/apt/apt.conf.d/docker-clean; echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
 
@@ -27,7 +27,7 @@ RUN set -eux; \
     for i in $(awk -F: '$3 >= 1000 && $3 <= 60000 { print $1 }' /etc/passwd); do \
     userdel $i; \
     done; \
-    for i in $(awk -F: '$3 >= 1000 && $3 <= 60000 { print $1 }' /etc/passwd); do \
+    for i in $(awk -F: '$3 >= 1000 && $3 <= 60000 { print $1 }' /etc/group); do \
     groupdel $i; \
     done; \
     rm -rf /home/*; \
@@ -51,6 +51,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     # Basic tools
     # ssh is required to handle GitHub in the container
     git ssh \
+    # install python
+    python-is-python3 \
+    # C compiler and assembler for M6502
+    cc65 \
     # System tools
     locales tzdata \
     # Configure locale
@@ -59,6 +63,32 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     # Configure timezone
     && ln -fs /usr/share/zoneinfo/Asia/Tokyo /etc/localtime \
     && dpkg-reconfigure -f noninteractive tzdata
+
+FROM base AS dev
+
+ENV DEVCONTAINER_MODE=dev
+
+# install npm
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update \
+    && apt-get install -y nodejs npm curl ca-certificates \
+    && npm install n -g \
+    && n stable \
+    && apt purge -y nodejs npm \
+    && apt autoremove -y
+
+# install Codex
+ARG CODEX_BUST=0
+RUN echo "CODEX_BUST=$CODEX_BUST" \
+    && npm i -g @openai/codex
+
+# Default user
+USER vscode
+
+FROM base AS runtime
+
+ENV DEVCONTAINER_MODE=runtime
 
 # Default user
 USER vscode
