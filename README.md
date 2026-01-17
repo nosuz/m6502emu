@@ -1,97 +1,119 @@
-# Boilerplate for VSCode Dev Container
+# m6502emu
 
-VSCode の dev container を使用するための雛形です。
+MOS 6502 CPU emulator with a CLI interface. It can load and run ROM binaries,
+trace executed instructions, and provide simple console I/O hooks. The project
+includes WozMon variants for Apple I and PET profiles.
 
-### pre-required packages
+日本語での説明は README_JA.md を参照してください。
 
-```bash
-sudo apt install docker.io docker-buildx docker-compose-v2
-```
+## Features
 
-### add user
+- Load one or more ROM binaries at specified addresses.
+- Start execution from an explicit address or the reset vector.
+- Switch I/O profiles (PET, Apple II, Apple I).
+- Instruction trace logging (PC + mnemonic) to a file.
+- WozMon (Apple I / PET) ready to assemble and run.
 
-```bash
-sudo usermod -aG docker $USER
-```
+## Requirements
 
-### clone boilerplate files
+- Python 3.10+
+- pytest (for tests)
+- cc65 toolchain (for assembling WozMon)
 
-1. このレポジトリを次のコマンドでクローンしてください。
+## Installation
 
-```bash
-git clone https://github.com/nosuz/dev_container.git
-cd dev_container
-rm -r .git
-git init
-git -m main # if needed
-
-code .
-# Edit .devcontainer/Dockerfile to install required APT packages before rebuilding this container.
-```
-
-2. オプション：`.devcontainer/generate_env.sh`または`.devcontainer/generate_env.sh`を実行して USER ID を`.devcontainer/.env`に書き込んでおいてください。このオプションを実行することで、Python のライブラリーのようにユーザ権限でインストールされるファイルがある場合に、docker image の作成に必要な時間が短くなり、イメージのサイズが小さくなります。
+Use the package entry point:
 
 ```bash
-bash .devcontainer/generate_env.sh
-# or
-python .devcontainer/generate_env.py
+pip install -e .
 ```
 
-3. 必要なパッケージをインストールするように Dockerfile を編集してください。
-4. このディレクトリを VSCode で開き、コマンドパレット(Ctrl + Shift + P)で Dev Containers: Rebuild container を実行すると、コンテナイメージが作成されて接続されます。
-
-### user name and id
-
-このコンテナは、コンテナを開いたユーザと同じ ID で実行されます。そのため権限の問題なしにディレクトリを共有できます。ただしコンテナ内のユーザ名は、`vscode`となり、`ls -l`で共有ディレクトリを見るとユーザ名が元と変わって`vscode`になります。
-
-また、`.devcontainer/devcontainer.json`の`remoteUser`で`root`を指定した場合には、root 権限で実行されます。
-
-## VSCode settings and extensions
-
-Dev container では、VSCode の設定と機能拡張がリセットされます。そこで、必要な設定と機能拡張を`.devcontainer/devcontainer.json`の`customizations`に記載します。
-
-```
-// devcontainer.json
-{
-  "customizations": {
-    "vscode": {
-      "settings": {},
-      "extensions": ["mhutchie.git-graph", "streetsidesoftware.code-spell-checker"]
-    }
-  }
-}
-```
-
-初期設定では、[Code Spell Checker](https://marketplace.visualstudio.com/items?itemName=streetsidesoftware.code-spell-checker)と[Git Graph](https://marketplace.visualstudio.com/items?itemName=mhutchie.git-graph)がインストールされます。
-
-## Git
-
-editor が設定されていないため、コマンドラインから`git commit --amend`など編集が必要な操作ができません。そこで、`.git/config`に`editor`の設定を加えます。
-
-```
-[core]
- editor = code --wait
-```
-
-ローカルの`~/.gitconfig`に設定がある場合は、デフォルト設定ではこのファイルがコピーされるのでコンテナ毎の設定は不要です。
-
-### GitHub access
-
-GitHub は、`ssh`パッケージをインストールしてあれば他に特別な設定無く使用できると思います。次のコマンドで GitHub への接続を確認できます。
-
-```command
-$ ssh -T git@github.com
-Hi nosuz! You've successfully authenticated, but GitHub does not provide shell access.
-```
-
-## Docker Images
-
-古いイメージは、次のコマンドで一括削除できます。
+Alternatively, run directly with Python:
 
 ```bash
-for i in $(docker image ls | awk '$1 == "<none>" && $2 == "<none>" { print $3 }'); do echo $i; docker image rm $i; done
+PYTHONPATH=/workspaces python -m m6502emu --help
 ```
 
-## 参考
+## Usage
 
-- [Docker や VSCode + Remote-Container のパーミッション問題に立ち向かう](https://zenn.dev/forrep/articles/8c0304ad420c8e)
+Run a ROM with an explicit start address:
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu \
+  --rom /path/to/rom.bin:0xC000 \
+  --start 0xC000
+```
+
+Load multiple ROMs (later ones overwrite on overlap):
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu \
+  --rom /path/to/basic.bin:0xC000 \
+  --rom /path/to/kernal.bin:0xE000 \
+  --start 0xC000
+```
+
+Enable trace logging:
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu \
+  --rom /path/to/rom.bin:0xC000 \
+  --start 0xC000 \
+  --log trace.log
+```
+
+Stop a running emulator (sends SIGTERM to the stored PID):
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu --kill
+```
+
+## WozMon
+
+Build WozMon binaries:
+
+```bash
+cd /workspaces/6502/asm/wozmon
+make wozmon-apple1.bin
+make wozmon-pet.bin
+```
+
+Run Apple I WozMon:
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu \
+  --io apple1 \
+  --rom /workspaces/6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
+  --start 0xFF00
+```
+
+Run PET WozMon:
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu \
+  --io pet \
+  --rom /workspaces/6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
+  --start 0xFF00
+```
+
+## Tests
+
+```bash
+PYTHONPATH=/workspaces pytest -q
+```
+
+## Devcontainer (runtime)
+
+Build and run the runtime container:
+
+```bash
+cd /workspaces/.devcontainer
+docker compose build runtime
+docker compose run --rm runtime
+```
+
+In the container, run the emulator from `/workspaces`:
+
+```bash
+PYTHONPATH=/workspaces python -m m6502emu --help
+```
