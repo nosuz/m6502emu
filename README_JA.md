@@ -30,6 +30,8 @@ Python から直接実行する場合:
 
 ```bash
 PYTHONPATH=/workspaces python -m m6502emu --help
+# or
+./run_m6502emu.sh --help
 ```
 
 ## 使い方
@@ -37,7 +39,7 @@ PYTHONPATH=/workspaces python -m m6502emu --help
 開始アドレスを指定して実行:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/rom.bin:0xC000 \
   --start 0xC000
 ```
@@ -45,7 +47,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 複数 ROM のロード（後勝ちで上書き）:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/basic.bin:0xC000 \
   --rom /path/to/kernal.bin:0xE000 \
   --start 0xC000
@@ -54,7 +56,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 ログ出力:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/rom.bin:0xC000 \
   --start 0xC000 \
   --log trace.log
@@ -63,7 +65,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 起動中のエミュレータを停止:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu --kill
+./run_m6502emu.sh --kill
 ```
 
 ## WozMon
@@ -79,7 +81,7 @@ make wozmon-pet.bin
 Apple I 版 WozMon の起動:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --io apple1 \
   --rom /workspaces/6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
   --start 0xFF00
@@ -88,7 +90,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 PET 版 WozMon の起動:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --io pet \
   --rom /workspaces/6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
   --start 0xFF00

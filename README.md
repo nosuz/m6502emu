@@ -32,6 +32,8 @@ Alternatively, run directly with Python:
 
 ```bash
 PYTHONPATH=/workspaces python -m m6502emu --help
+# or
+./run_m6502emu.sh --help
 ```
 
 ## Usage
@@ -39,7 +41,7 @@ PYTHONPATH=/workspaces python -m m6502emu --help
 Run a ROM with an explicit start address:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/rom.bin:0xC000 \
   --start 0xC000
 ```
@@ -47,7 +49,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 Load multiple ROMs (later ones overwrite on overlap):
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/basic.bin:0xC000 \
   --rom /path/to/kernal.bin:0xE000 \
   --start 0xC000
@@ -56,7 +58,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 Enable trace logging:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --rom /path/to/rom.bin:0xC000 \
   --start 0xC000 \
   --log trace.log
@@ -65,7 +67,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 Stop a running emulator (sends SIGTERM to the stored PID):
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu --kill
+./run_m6502emu.sh --kill
 ```
 
 ## WozMon
@@ -81,7 +83,7 @@ make wozmon-pet.bin
 Run Apple I WozMon:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --io apple1 \
   --rom /workspaces/6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
   --start 0xFF00
@@ -90,7 +92,7 @@ PYTHONPATH=/workspaces python -m m6502emu \
 Run PET WozMon:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu \
+./run_m6502emu.sh \
   --io pet \
   --rom /workspaces/6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
   --start 0xFF00
