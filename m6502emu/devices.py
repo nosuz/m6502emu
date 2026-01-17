@@ -1,4 +1,11 @@
+import select
 import sys
+import termios
+import tty
+
+
+class EmulatorExit(Exception):
+    pass
 
 
 class ConsoleIO:
@@ -10,12 +17,72 @@ class ConsoleIO:
 
 
 class StdioConsole(ConsoleIO):
+    def __init__(self) -> None:
+        self._buffer: list[int] = []
+        self._tty_mode: list[int] | None = None
+        self._is_tty = sys.stdin.isatty()
+
+    def __enter__(self) -> "StdioConsole":
+        if self._is_tty:
+            self._tty_mode = termios.tcgetattr(sys.stdin.fileno())
+            tty.setraw(sys.stdin.fileno())
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._is_tty and self._tty_mode is not None:
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, self._tty_mode)
+
     def read_char(self) -> int:
+        if self._buffer:
+            return self._buffer.pop(0)
         data = sys.stdin.buffer.read(1)
         if not data:
             return 0
-        return data[0]
+        byte = data[0]
+        if 0x61 <= byte <= 0x7A:
+            byte -= 0x20
+        if byte == 0x0A:
+            byte = 0x0D
+        if byte == 0x1B:
+            next_byte = self._read_available_byte()
+            if next_byte is None:
+                return byte
+            seq = bytes([next_byte])
+            if next_byte in (ord("["), ord("O")):
+                next2 = self._read_available_byte()
+                if next2 is None:
+                    self._buffer.append(next_byte)
+                    return byte
+                seq += bytes([next2])
+                if seq in (b"[H", b"OH"):
+                    raise EmulatorExit()
+                if next2 in (ord("1"), ord("7")):
+                    next3 = self._read_available_byte()
+                    if next3 is None:
+                        self._buffer.extend([next_byte, next2])
+                        return byte
+                    seq += bytes([next3])
+                    if seq in (b"[1~", b"[7~"):
+                        raise EmulatorExit()
+                    self._buffer.extend([next_byte, next2, next3])
+                    return byte
+                self._buffer.extend([next_byte, next2])
+                return byte
+            self._buffer.append(next_byte)
+            return byte
+        return byte
+
+    def _read_available_byte(self) -> int | None:
+        if select.select([sys.stdin], [], [], 0)[0]:
+            data = sys.stdin.buffer.read(1)
+            if data:
+                return data[0]
+        return None
 
     def write_char(self, value: int) -> None:
-        sys.stdout.buffer.write(bytes([value & 0xFF]))
+        byte = value & 0x7F
+        if byte == 0x0D:
+            sys.stdout.buffer.write(b"\r\n")
+        else:
+            sys.stdout.buffer.write(bytes([byte]))
         sys.stdout.buffer.flush()

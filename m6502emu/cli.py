@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 from pathlib import Path
 from typing import Iterable, Tuple
 
 from .cpu import CPU6502
-from .devices import StdioConsole
+from .devices import EmulatorExit, StdioConsole
 from .io_profiles import PROFILES
 from .logging import TraceLogger
 from .memory import Memory
@@ -51,7 +53,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--rom",
         action="append",
-        required=True,
         help="ROM image as FILE:ADDR (ADDR can be hex like 0xC000)",
     )
     parser.add_argument("--start", type=parse_addr, help="execution start address")
@@ -67,27 +68,76 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="maximum number of instructions to execute before stopping",
     )
+    parser.add_argument(
+        "--kill",
+        action="store_true",
+        help="stop a running emulator instance",
+    )
     return parser
+
+
+def pid_file() -> Path:
+    return Path("/tmp/m6502emu.pid")
+
+
+def write_pid() -> None:
+    pid_file().write_text(f"{os.getpid()}\n", encoding="utf-8")
+
+
+def clear_pid() -> None:
+    try:
+        pid_file().unlink()
+    except FileNotFoundError:
+        pass
+
+
+def kill_running() -> int:
+    path = pid_file()
+    if not path.exists():
+        raise SystemExit("no running emulator (pid file missing)")
+    pid_str = path.read_text(encoding="utf-8").strip()
+    try:
+        pid = int(pid_str)
+    except ValueError as exc:
+        raise SystemExit("invalid pid file contents") from exc
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError as exc:
+        raise SystemExit("no running emulator (pid not found)") from exc
+    return 0
 
 
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
 
+    if args.kill:
+        return kill_running()
+
+    if not args.rom:
+        raise SystemExit("--rom is required unless --kill is used")
+
     memory = Memory()
     load_roms(memory, args.rom)
 
     profile = PROFILES[args.io]
-    console = StdioConsole()
 
     logger = None
     if args.log:
         log_path = Path(args.log)
         logger = TraceLogger(log_path.open("w", encoding="utf-8"))
 
-    cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
-    cpu.reset(resolve_start_addr(memory, args.start))
-    cpu.run(max_instructions=args.max_steps)
+    write_pid()
+    try:
+        with StdioConsole() as console:
+            cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
+            cpu.reset(resolve_start_addr(memory, args.start))
+            try:
+                cpu.run(max_instructions=args.max_steps)
+            except EmulatorExit:
+                return 0
+    finally:
+        clear_pid()
     return 0
 
 
