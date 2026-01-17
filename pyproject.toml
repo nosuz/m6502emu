@@ -1,0 +1,9 @@
+[project]
+name = "m6502emu"
+version = "0.0.1"
+description = "MOS 6502 emulator"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+m6502emu = "m6502emu.cli:main"

@@ -1,0 +1,654 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Dict, Optional, Tuple
+
+from .devices import ConsoleIO
+from .io_profiles import IOProfile
+from .logging import TraceLogger
+from .memory import Memory
+
+
+FlagMask = int
+OpcodeHandler = Callable[[str], None]
+
+
+@dataclass
+class CPU6502:
+    memory: Memory
+    logger: Optional[TraceLogger] = None
+    io_profile: Optional[IOProfile] = None
+    console: Optional[ConsoleIO] = None
+
+    a: int = 0x00
+    x: int = 0x00
+    y: int = 0x00
+    sp: int = 0xFD
+    pc: int = 0x0000
+    p: int = 0x24
+    halted: bool = False
+
+    C_FLAG: FlagMask = 0x01
+    Z_FLAG: FlagMask = 0x02
+    I_FLAG: FlagMask = 0x04
+    D_FLAG: FlagMask = 0x08
+    B_FLAG: FlagMask = 0x10
+    U_FLAG: FlagMask = 0x20
+    V_FLAG: FlagMask = 0x40
+    N_FLAG: FlagMask = 0x80
+
+    def reset(self, start_addr: int) -> None:
+        self.pc = start_addr & 0xFFFF
+        self.sp = 0xFD
+        self.p = 0x24
+        self.halted = False
+
+    def run(self, max_instructions: int | None = None) -> None:
+        executed = 0
+        while not self.halted:
+            self.step()
+            executed += 1
+            if max_instructions is not None and executed >= max_instructions:
+                break
+
+    def step(self) -> None:
+        pc_before = self.pc
+        opcode = self.fetch8()
+        if opcode not in OPCODES:
+            raise NotImplementedError(f"opcode 0x{opcode:02X} not implemented")
+        mnemonic, mode, handler = OPCODES[opcode]
+        if self.logger:
+            self.logger.log(pc_before, mnemonic)
+        handler(self, mode)
+
+    def fetch8(self) -> int:
+        value = self.memory.read8(self.pc)
+        self.pc = (self.pc + 1) & 0xFFFF
+        return value
+
+    def fetch16(self) -> int:
+        lo = self.fetch8()
+        hi = self.fetch8()
+        return lo | (hi << 8)
+
+    def read16(self, addr: int) -> int:
+        lo = self.memory.read8(addr)
+        hi = self.memory.read8((addr + 1) & 0xFFFF)
+        return lo | (hi << 8)
+
+    def read16_zp(self, addr: int) -> int:
+        lo = self.memory.read8(addr & 0xFF)
+        hi = self.memory.read8((addr + 1) & 0xFF)
+        return lo | (hi << 8)
+
+    def push8(self, value: int) -> None:
+        self.memory.write8(0x0100 | self.sp, value)
+        self.sp = (self.sp - 1) & 0xFF
+
+    def pull8(self) -> int:
+        self.sp = (self.sp + 1) & 0xFF
+        return self.memory.read8(0x0100 | self.sp)
+
+    def set_flag(self, flag: FlagMask, condition: bool) -> None:
+        if condition:
+            self.p |= flag
+        else:
+            self.p &= ~flag
+        self.p |= self.U_FLAG
+
+    def get_flag(self, flag: FlagMask) -> bool:
+        return (self.p & flag) != 0
+
+    def update_zn(self, value: int) -> None:
+        self.set_flag(self.Z_FLAG, (value & 0xFF) == 0)
+        self.set_flag(self.N_FLAG, (value & 0x80) != 0)
+
+    def addr(self, mode: str) -> Tuple[Optional[int], Optional[int]]:
+        if mode == "imm":
+            return None, self.fetch8()
+        if mode == "zp":
+            addr = self.fetch8()
+            return addr, self.memory.read8(addr)
+        if mode == "zpx":
+            addr = (self.fetch8() + self.x) & 0xFF
+            return addr, self.memory.read8(addr)
+        if mode == "zpy":
+            addr = (self.fetch8() + self.y) & 0xFF
+            return addr, self.memory.read8(addr)
+        if mode == "abs":
+            addr = self.fetch16()
+            return addr, self.memory.read8(addr)
+        if mode == "absx":
+            addr = (self.fetch16() + self.x) & 0xFFFF
+            return addr, self.memory.read8(addr)
+        if mode == "absy":
+            addr = (self.fetch16() + self.y) & 0xFFFF
+            return addr, self.memory.read8(addr)
+        if mode == "ind":
+            addr = self.read16(self.fetch16())
+            return addr, self.memory.read8(addr)
+        if mode == "indx":
+            zp = (self.fetch8() + self.x) & 0xFF
+            addr = self.read16_zp(zp)
+            return addr, self.memory.read8(addr)
+        if mode == "indy":
+            zp = self.fetch8()
+            addr = (self.read16_zp(zp) + self.y) & 0xFFFF
+            return addr, self.memory.read8(addr)
+        if mode == "rel":
+            offset = self.fetch8()
+            if offset & 0x80:
+                offset -= 0x100
+            target = (self.pc + offset) & 0xFFFF
+            return target, None
+        if mode in ("impl", "acc"):
+            return None, None
+        raise ValueError(f"unknown addressing mode: {mode}")
+
+    def op_brk(self, _mode: str) -> None:
+        self.pc = (self.pc + 1) & 0xFFFF
+        self.push8((self.pc >> 8) & 0xFF)
+        self.push8(self.pc & 0xFF)
+        self.set_flag(self.B_FLAG, True)
+        self.push8(self.p)
+        self.set_flag(self.I_FLAG, True)
+        lo = self.memory.read8(0xFFFE)
+        hi = self.memory.read8(0xFFFF)
+        self.pc = (hi << 8) | lo
+
+    def op_rti(self, _mode: str) -> None:
+        self.p = self.pull8()
+        self.p |= self.U_FLAG
+        lo = self.pull8()
+        hi = self.pull8()
+        self.pc = (hi << 8) | lo
+
+    def op_rts(self, _mode: str) -> None:
+        lo = self.pull8()
+        hi = self.pull8()
+        self.pc = ((hi << 8) | lo) + 1
+        self.pc &= 0xFFFF
+
+    def op_jsr(self, mode: str) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("JSR requires address")
+        return_addr = (self.pc - 1) & 0xFFFF
+        self.push8((return_addr >> 8) & 0xFF)
+        self.push8(return_addr & 0xFF)
+        if self.io_profile and self.console:
+            if addr == self.io_profile.chrin_addr:
+                self.a = self.console.read_char() & 0xFF
+                self.update_zn(self.a)
+                self.op_rts("impl")
+                return
+            if addr == self.io_profile.chrout_addr:
+                self.console.write_char(self.a)
+                self.op_rts("impl")
+                return
+        self.pc = addr
+
+    def op_jmp(self, mode: str) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("JMP requires address")
+        self.pc = addr
+
+    def op_nop(self, _mode: str) -> None:
+        return
+
+    def op_lda(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("LDA requires value")
+        self.a = value & 0xFF
+        self.update_zn(self.a)
+
+    def op_ldx(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("LDX requires value")
+        self.x = value & 0xFF
+        self.update_zn(self.x)
+
+    def op_ldy(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("LDY requires value")
+        self.y = value & 0xFF
+        self.update_zn(self.y)
+
+    def op_sta(self, mode: str) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("STA requires address")
+        self.memory.write8(addr, self.a)
+
+    def op_stx(self, mode: str) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("STX requires address")
+        self.memory.write8(addr, self.x)
+
+    def op_sty(self, mode: str) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("STY requires address")
+        self.memory.write8(addr, self.y)
+
+    def op_tax(self, _mode: str) -> None:
+        self.x = self.a
+        self.update_zn(self.x)
+
+    def op_tay(self, _mode: str) -> None:
+        self.y = self.a
+        self.update_zn(self.y)
+
+    def op_txa(self, _mode: str) -> None:
+        self.a = self.x
+        self.update_zn(self.a)
+
+    def op_tya(self, _mode: str) -> None:
+        self.a = self.y
+        self.update_zn(self.a)
+
+    def op_tsx(self, _mode: str) -> None:
+        self.x = self.sp
+        self.update_zn(self.x)
+
+    def op_txs(self, _mode: str) -> None:
+        self.sp = self.x
+
+    def op_inx(self, _mode: str) -> None:
+        self.x = (self.x + 1) & 0xFF
+        self.update_zn(self.x)
+
+    def op_iny(self, _mode: str) -> None:
+        self.y = (self.y + 1) & 0xFF
+        self.update_zn(self.y)
+
+    def op_dex(self, _mode: str) -> None:
+        self.x = (self.x - 1) & 0xFF
+        self.update_zn(self.x)
+
+    def op_dey(self, _mode: str) -> None:
+        self.y = (self.y - 1) & 0xFF
+        self.update_zn(self.y)
+
+    def op_inc(self, mode: str) -> None:
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("INC requires address")
+        value = (value + 1) & 0xFF
+        self.memory.write8(addr, value)
+        self.update_zn(value)
+
+    def op_dec(self, mode: str) -> None:
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("DEC requires address")
+        value = (value - 1) & 0xFF
+        self.memory.write8(addr, value)
+        self.update_zn(value)
+
+    def op_and(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("AND requires value")
+        self.a &= value
+        self.update_zn(self.a)
+
+    def op_ora(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("ORA requires value")
+        self.a |= value
+        self.update_zn(self.a)
+
+    def op_eor(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("EOR requires value")
+        self.a ^= value
+        self.update_zn(self.a)
+
+    def op_cmp(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("CMP requires value")
+        result = (self.a - value) & 0x1FF
+        self.set_flag(self.C_FLAG, self.a >= value)
+        self.update_zn(result & 0xFF)
+
+    def op_cpx(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("CPX requires value")
+        result = (self.x - value) & 0x1FF
+        self.set_flag(self.C_FLAG, self.x >= value)
+        self.update_zn(result & 0xFF)
+
+    def op_cpy(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("CPY requires value")
+        result = (self.y - value) & 0x1FF
+        self.set_flag(self.C_FLAG, self.y >= value)
+        self.update_zn(result & 0xFF)
+
+    def op_bit(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("BIT requires value")
+        self.set_flag(self.Z_FLAG, (self.a & value) == 0)
+        self.set_flag(self.N_FLAG, (value & 0x80) != 0)
+        self.set_flag(self.V_FLAG, (value & 0x40) != 0)
+
+    def op_adc(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("ADC requires value")
+        carry_in = 1 if self.get_flag(self.C_FLAG) else 0
+        binary_sum = self.a + value + carry_in
+        if self.get_flag(self.D_FLAG):
+            lo = (self.a & 0x0F) + (value & 0x0F) + carry_in
+            if lo > 9:
+                lo += 6
+            hi = (self.a >> 4) + (value >> 4) + (1 if lo > 0x0F else 0)
+            if hi > 9:
+                hi += 6
+            result = ((hi << 4) | (lo & 0x0F)) & 0xFF
+            self.set_flag(self.C_FLAG, hi > 0x0F)
+        else:
+            result = binary_sum & 0xFF
+            self.set_flag(self.C_FLAG, binary_sum > 0xFF)
+        self.set_flag(self.V_FLAG, (~(self.a ^ value) & (self.a ^ binary_sum) & 0x80) != 0)
+        self.a = result
+        self.update_zn(self.a)
+
+    def op_sbc(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("SBC requires value")
+        carry_in = 1 if self.get_flag(self.C_FLAG) else 0
+        diff = self.a - value - (1 - carry_in)
+        result = diff & 0xFF
+        self.set_flag(self.C_FLAG, diff >= 0)
+        self.set_flag(
+            self.V_FLAG,
+            ((self.a ^ value) & (self.a ^ result) & 0x80) != 0,
+        )
+        if self.get_flag(self.D_FLAG):
+            al = (self.a & 0x0F) - (value & 0x0F) - (1 - carry_in)
+            ah = (self.a >> 4) - (value >> 4)
+            if al < 0:
+                al -= 6
+                ah -= 1
+            if ah < 0:
+                ah -= 6
+            result = ((ah << 4) | (al & 0x0F)) & 0xFF
+        self.a = result
+        self.update_zn(self.a)
+
+    def op_asl(self, mode: str) -> None:
+        if mode == "acc":
+            self.set_flag(self.C_FLAG, (self.a & 0x80) != 0)
+            self.a = (self.a << 1) & 0xFF
+            self.update_zn(self.a)
+            return
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("ASL requires address")
+        self.set_flag(self.C_FLAG, (value & 0x80) != 0)
+        value = (value << 1) & 0xFF
+        self.memory.write8(addr, value)
+        self.update_zn(value)
+
+    def op_lsr(self, mode: str) -> None:
+        if mode == "acc":
+            self.set_flag(self.C_FLAG, (self.a & 0x01) != 0)
+            self.a = (self.a >> 1) & 0xFF
+            self.update_zn(self.a)
+            return
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("LSR requires address")
+        self.set_flag(self.C_FLAG, (value & 0x01) != 0)
+        value = (value >> 1) & 0xFF
+        self.memory.write8(addr, value)
+        self.update_zn(value)
+
+    def op_rol(self, mode: str) -> None:
+        carry_in = 1 if self.get_flag(self.C_FLAG) else 0
+        if mode == "acc":
+            carry_out = (self.a & 0x80) != 0
+            self.a = ((self.a << 1) | carry_in) & 0xFF
+            self.set_flag(self.C_FLAG, carry_out)
+            self.update_zn(self.a)
+            return
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("ROL requires address")
+        carry_out = (value & 0x80) != 0
+        value = ((value << 1) | carry_in) & 0xFF
+        self.memory.write8(addr, value)
+        self.set_flag(self.C_FLAG, carry_out)
+        self.update_zn(value)
+
+    def op_ror(self, mode: str) -> None:
+        carry_in = 1 if self.get_flag(self.C_FLAG) else 0
+        if mode == "acc":
+            carry_out = (self.a & 0x01) != 0
+            self.a = ((carry_in << 7) | (self.a >> 1)) & 0xFF
+            self.set_flag(self.C_FLAG, carry_out)
+            self.update_zn(self.a)
+            return
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("ROR requires address")
+        carry_out = (value & 0x01) != 0
+        value = ((carry_in << 7) | (value >> 1)) & 0xFF
+        self.memory.write8(addr, value)
+        self.set_flag(self.C_FLAG, carry_out)
+        self.update_zn(value)
+
+    def op_pha(self, _mode: str) -> None:
+        self.push8(self.a)
+
+    def op_php(self, _mode: str) -> None:
+        self.push8(self.p | self.B_FLAG | self.U_FLAG)
+
+    def op_pla(self, _mode: str) -> None:
+        self.a = self.pull8()
+        self.update_zn(self.a)
+
+    def op_plp(self, _mode: str) -> None:
+        self.p = self.pull8()
+        self.p |= self.U_FLAG
+
+    def op_branch(self, mode: str, condition: bool) -> None:
+        addr, _ = self.addr(mode)
+        if addr is None:
+            raise ValueError("branch requires address")
+        if condition:
+            self.pc = addr
+
+    def op_clc(self, _mode: str) -> None:
+        self.set_flag(self.C_FLAG, False)
+
+    def op_sec(self, _mode: str) -> None:
+        self.set_flag(self.C_FLAG, True)
+
+    def op_cli(self, _mode: str) -> None:
+        self.set_flag(self.I_FLAG, False)
+
+    def op_sei(self, _mode: str) -> None:
+        self.set_flag(self.I_FLAG, True)
+
+    def op_clv(self, _mode: str) -> None:
+        self.set_flag(self.V_FLAG, False)
+
+    def op_cld(self, _mode: str) -> None:
+        self.set_flag(self.D_FLAG, False)
+
+    def op_sed(self, _mode: str) -> None:
+        self.set_flag(self.D_FLAG, True)
+
+
+def op_table() -> Dict[int, Tuple[str, str, OpcodeHandler]]:
+    cpu = CPU6502  # type: ignore[misc]
+    return {
+        0x00: ("BRK", "impl", cpu.op_brk),
+        0x01: ("ORA", "indx", cpu.op_ora),
+        0x05: ("ORA", "zp", cpu.op_ora),
+        0x06: ("ASL", "zp", cpu.op_asl),
+        0x08: ("PHP", "impl", cpu.op_php),
+        0x09: ("ORA", "imm", cpu.op_ora),
+        0x0A: ("ASL", "acc", cpu.op_asl),
+        0x0D: ("ORA", "abs", cpu.op_ora),
+        0x0E: ("ASL", "abs", cpu.op_asl),
+        0x10: ("BPL", "rel", lambda c, m: c.op_branch(m, not c.get_flag(c.N_FLAG))),
+        0x11: ("ORA", "indy", cpu.op_ora),
+        0x15: ("ORA", "zpx", cpu.op_ora),
+        0x16: ("ASL", "zpx", cpu.op_asl),
+        0x18: ("CLC", "impl", cpu.op_clc),
+        0x19: ("ORA", "absy", cpu.op_ora),
+        0x1D: ("ORA", "absx", cpu.op_ora),
+        0x1E: ("ASL", "absx", cpu.op_asl),
+        0x20: ("JSR", "abs", cpu.op_jsr),
+        0x21: ("AND", "indx", cpu.op_and),
+        0x24: ("BIT", "zp", cpu.op_bit),
+        0x25: ("AND", "zp", cpu.op_and),
+        0x26: ("ROL", "zp", cpu.op_rol),
+        0x28: ("PLP", "impl", cpu.op_plp),
+        0x29: ("AND", "imm", cpu.op_and),
+        0x2A: ("ROL", "acc", cpu.op_rol),
+        0x2C: ("BIT", "abs", cpu.op_bit),
+        0x2D: ("AND", "abs", cpu.op_and),
+        0x2E: ("ROL", "abs", cpu.op_rol),
+        0x30: ("BMI", "rel", lambda c, m: c.op_branch(m, c.get_flag(c.N_FLAG))),
+        0x31: ("AND", "indy", cpu.op_and),
+        0x35: ("AND", "zpx", cpu.op_and),
+        0x36: ("ROL", "zpx", cpu.op_rol),
+        0x38: ("SEC", "impl", cpu.op_sec),
+        0x39: ("AND", "absy", cpu.op_and),
+        0x3D: ("AND", "absx", cpu.op_and),
+        0x3E: ("ROL", "absx", cpu.op_rol),
+        0x40: ("RTI", "impl", cpu.op_rti),
+        0x41: ("EOR", "indx", cpu.op_eor),
+        0x45: ("EOR", "zp", cpu.op_eor),
+        0x46: ("LSR", "zp", cpu.op_lsr),
+        0x48: ("PHA", "impl", cpu.op_pha),
+        0x49: ("EOR", "imm", cpu.op_eor),
+        0x4A: ("LSR", "acc", cpu.op_lsr),
+        0x4C: ("JMP", "abs", cpu.op_jmp),
+        0x4D: ("EOR", "abs", cpu.op_eor),
+        0x4E: ("LSR", "abs", cpu.op_lsr),
+        0x50: ("BVC", "rel", lambda c, m: c.op_branch(m, not c.get_flag(c.V_FLAG))),
+        0x51: ("EOR", "indy", cpu.op_eor),
+        0x55: ("EOR", "zpx", cpu.op_eor),
+        0x56: ("LSR", "zpx", cpu.op_lsr),
+        0x58: ("CLI", "impl", cpu.op_cli),
+        0x59: ("EOR", "absy", cpu.op_eor),
+        0x5D: ("EOR", "absx", cpu.op_eor),
+        0x5E: ("LSR", "absx", cpu.op_lsr),
+        0x60: ("RTS", "impl", cpu.op_rts),
+        0x61: ("ADC", "indx", cpu.op_adc),
+        0x65: ("ADC", "zp", cpu.op_adc),
+        0x66: ("ROR", "zp", cpu.op_ror),
+        0x68: ("PLA", "impl", cpu.op_pla),
+        0x69: ("ADC", "imm", cpu.op_adc),
+        0x6A: ("ROR", "acc", cpu.op_ror),
+        0x6C: ("JMP", "ind", cpu.op_jmp),
+        0x6D: ("ADC", "abs", cpu.op_adc),
+        0x6E: ("ROR", "abs", cpu.op_ror),
+        0x70: ("BVS", "rel", lambda c, m: c.op_branch(m, c.get_flag(c.V_FLAG))),
+        0x71: ("ADC", "indy", cpu.op_adc),
+        0x75: ("ADC", "zpx", cpu.op_adc),
+        0x76: ("ROR", "zpx", cpu.op_ror),
+        0x78: ("SEI", "impl", cpu.op_sei),
+        0x79: ("ADC", "absy", cpu.op_adc),
+        0x7D: ("ADC", "absx", cpu.op_adc),
+        0x7E: ("ROR", "absx", cpu.op_ror),
+        0x81: ("STA", "indx", cpu.op_sta),
+        0x84: ("STY", "zp", cpu.op_sty),
+        0x85: ("STA", "zp", cpu.op_sta),
+        0x86: ("STX", "zp", cpu.op_stx),
+        0x88: ("DEY", "impl", cpu.op_dey),
+        0x8A: ("TXA", "impl", cpu.op_txa),
+        0x8C: ("STY", "abs", cpu.op_sty),
+        0x8D: ("STA", "abs", cpu.op_sta),
+        0x8E: ("STX", "abs", cpu.op_stx),
+        0x90: ("BCC", "rel", lambda c, m: c.op_branch(m, not c.get_flag(c.C_FLAG))),
+        0x91: ("STA", "indy", cpu.op_sta),
+        0x94: ("STY", "zpx", cpu.op_sty),
+        0x95: ("STA", "zpx", cpu.op_sta),
+        0x96: ("STX", "zpy", cpu.op_stx),
+        0x98: ("TYA", "impl", cpu.op_tya),
+        0x99: ("STA", "absy", cpu.op_sta),
+        0x9A: ("TXS", "impl", cpu.op_txs),
+        0x9D: ("STA", "absx", cpu.op_sta),
+        0xA0: ("LDY", "imm", cpu.op_ldy),
+        0xA1: ("LDA", "indx", cpu.op_lda),
+        0xA2: ("LDX", "imm", cpu.op_ldx),
+        0xA4: ("LDY", "zp", cpu.op_ldy),
+        0xA5: ("LDA", "zp", cpu.op_lda),
+        0xA6: ("LDX", "zp", cpu.op_ldx),
+        0xA8: ("TAY", "impl", cpu.op_tay),
+        0xA9: ("LDA", "imm", cpu.op_lda),
+        0xAA: ("TAX", "impl", cpu.op_tax),
+        0xAC: ("LDY", "abs", cpu.op_ldy),
+        0xAD: ("LDA", "abs", cpu.op_lda),
+        0xAE: ("LDX", "abs", cpu.op_ldx),
+        0xB0: ("BCS", "rel", lambda c, m: c.op_branch(m, c.get_flag(c.C_FLAG))),
+        0xB1: ("LDA", "indy", cpu.op_lda),
+        0xB4: ("LDY", "zpx", cpu.op_ldy),
+        0xB5: ("LDA", "zpx", cpu.op_lda),
+        0xB6: ("LDX", "zpy", cpu.op_ldx),
+        0xB8: ("CLV", "impl", cpu.op_clv),
+        0xB9: ("LDA", "absy", cpu.op_lda),
+        0xBA: ("TSX", "impl", cpu.op_tsx),
+        0xBD: ("LDA", "absx", cpu.op_lda),
+        0xBE: ("LDX", "absy", cpu.op_ldx),
+        0xC0: ("CPY", "imm", cpu.op_cpy),
+        0xC1: ("CMP", "indx", cpu.op_cmp),
+        0xC4: ("CPY", "zp", cpu.op_cpy),
+        0xC5: ("CMP", "zp", cpu.op_cmp),
+        0xC6: ("DEC", "zp", cpu.op_dec),
+        0xC8: ("INY", "impl", cpu.op_iny),
+        0xC9: ("CMP", "imm", cpu.op_cmp),
+        0xCA: ("DEX", "impl", cpu.op_dex),
+        0xCC: ("CPY", "abs", cpu.op_cpy),
+        0xCD: ("CMP", "abs", cpu.op_cmp),
+        0xCE: ("DEC", "abs", cpu.op_dec),
+        0xD0: ("BNE", "rel", lambda c, m: c.op_branch(m, not c.get_flag(c.Z_FLAG))),
+        0xD1: ("CMP", "indy", cpu.op_cmp),
+        0xD5: ("CMP", "zpx", cpu.op_cmp),
+        0xD6: ("DEC", "zpx", cpu.op_dec),
+        0xD8: ("CLD", "impl", cpu.op_cld),
+        0xD9: ("CMP", "absy", cpu.op_cmp),
+        0xDD: ("CMP", "absx", cpu.op_cmp),
+        0xDE: ("DEC", "absx", cpu.op_dec),
+        0xE0: ("CPX", "imm", cpu.op_cpx),
+        0xE1: ("SBC", "indx", cpu.op_sbc),
+        0xE4: ("CPX", "zp", cpu.op_cpx),
+        0xE5: ("SBC", "zp", cpu.op_sbc),
+        0xE6: ("INC", "zp", cpu.op_inc),
+        0xE8: ("INX", "impl", cpu.op_inx),
+        0xE9: ("SBC", "imm", cpu.op_sbc),
+        0xEA: ("NOP", "impl", cpu.op_nop),
+        0xEC: ("CPX", "abs", cpu.op_cpx),
+        0xED: ("SBC", "abs", cpu.op_sbc),
+        0xEE: ("INC", "abs", cpu.op_inc),
+        0xF0: ("BEQ", "rel", lambda c, m: c.op_branch(m, c.get_flag(c.Z_FLAG))),
+        0xF1: ("SBC", "indy", cpu.op_sbc),
+        0xF5: ("SBC", "zpx", cpu.op_sbc),
+        0xF6: ("INC", "zpx", cpu.op_inc),
+        0xF8: ("SED", "impl", cpu.op_sed),
+        0xF9: ("SBC", "absy", cpu.op_sbc),
+        0xFD: ("SBC", "absx", cpu.op_sbc),
+        0xFE: ("INC", "absx", cpu.op_inc),
+    }
+
+
+OPCODES = op_table()
