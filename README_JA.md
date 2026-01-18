@@ -107,16 +107,14 @@ PET 版 WozMon の起動:
 
 ## MSBASIC
 
-`msbasic/orig` のROMを使って Commodore BASIC 2（PETプロファイル）を起動:
+`msbasic/bin` のROMを使って Commodore BASIC 2（PETプロファイル）を起動:
 
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/orig/cbmbasic2.bin:0xC000 \
-  --start 0xE116
+  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --start 0xE123
 ```
-
-注意: PETのMSBASICでは、Ctrl-Cによる停止が現在利用できません。
 
 `msbasic/orig` のROMを使って AppleSoft（Apple IIプロファイル）を起動:
 
@@ -126,6 +124,11 @@ PET 版 WozMon の起動:
   --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 ```
+
+`MEMORY SIZE?` の入力では、`49152` など大きい値を入力してください。
+
+注意: MSBASICでは、Ctrl-Cによるコードの停止が利用できます。
+
 
 ## テスト
 

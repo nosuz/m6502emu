@@ -109,16 +109,15 @@ Run PET WozMon:
 
 ## MSBASIC
 
-Run Commodore BASIC 2 (PET profile) using the ROM from `msbasic/orig`:
+Run Commodore BASIC 2 (PET profile) using the ROM from `msbasic/bin`:
 
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/orig/cbmbasic2.bin:0xC000 \
-  --start 0xE116
+  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --start 0xE123
 ```
 
-Note: Ctrl-C is not supported for PET MSBASIC in this emulator at the moment.
 
 Run AppleSoft (Apple II profile) using the ROM from `msbasic/orig`:
 
@@ -128,6 +127,10 @@ Run AppleSoft (Apple II profile) using the ROM from `msbasic/orig`:
   --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 ```
+
+When prompted with `MEMORY SIZE?`, enter a large value such as `49152`.
+
+Note: Ctrl+C stops MSBASIC programs.
 
 ## Tests
 
