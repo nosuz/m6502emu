@@ -3,4 +3,4 @@
 	url = https://github.com/nosuz/6502.git
 [submodule "msbasic"]
 	path = msbasic
-	url = https://github.com/mist64/msbasic
+	url = https://github.com/nosuz/msbasic
