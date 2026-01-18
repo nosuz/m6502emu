@@ -505,10 +505,7 @@ class CPU6502:
         self.set_flag(self.N_FLAG, (value & 0x80) != 0)
         self.set_flag(self.V_FLAG, (value & 0x40) != 0)
 
-    def op_adc(self, mode: str) -> None:
-        _, value = self.addr(mode)
-        if value is None:
-            raise ValueError("ADC requires value")
+    def _adc_with_value(self, value: int) -> None:
         carry_in = 1 if self.get_flag(self.C_FLAG) else 0
         binary_sum = self.a + value + carry_in
         if self.get_flag(self.D_FLAG):
@@ -526,6 +523,12 @@ class CPU6502:
         self.set_flag(self.V_FLAG, (~(self.a ^ value) & (self.a ^ binary_sum) & 0x80) != 0)
         self.a = result
         self.update_zn(self.a)
+
+    def op_adc(self, mode: str) -> None:
+        _, value = self.addr(mode)
+        if value is None:
+            raise ValueError("ADC requires value")
+        self._adc_with_value(value)
 
     def op_sbc(self, mode: str) -> None:
         _, value = self.addr(mode)
@@ -612,6 +615,17 @@ class CPU6502:
         self.memory.write8(addr, value)
         self.set_flag(self.C_FLAG, carry_out)
         self.update_zn(value)
+
+    def op_rra(self, mode: str) -> None:
+        addr, value = self.addr(mode)
+        if addr is None or value is None:
+            raise ValueError("RRA requires address")
+        carry_in = 1 if self.get_flag(self.C_FLAG) else 0
+        carry_out = (value & 0x01) != 0
+        value = ((carry_in << 7) | (value >> 1)) & 0xFF
+        self.memory.write8(addr, value)
+        self.set_flag(self.C_FLAG, carry_out)
+        self._adc_with_value(value)
 
     def op_pha(self, _mode: str) -> None:
         self.push8(self.a)
@@ -715,22 +729,29 @@ def op_table() -> Dict[int, Tuple[str, str, OpcodeHandler]]:
         0x5E: ("LSR", "absx", cpu.op_lsr),
         0x60: ("RTS", "impl", cpu.op_rts),
         0x61: ("ADC", "indx", cpu.op_adc),
+        0x63: ("RRA", "indx", cpu.op_rra),
         0x65: ("ADC", "zp", cpu.op_adc),
         0x66: ("ROR", "zp", cpu.op_ror),
+        0x67: ("RRA", "zp", cpu.op_rra),
         0x68: ("PLA", "impl", cpu.op_pla),
         0x69: ("ADC", "imm", cpu.op_adc),
         0x6A: ("ROR", "acc", cpu.op_ror),
         0x6C: ("JMP", "ind", cpu.op_jmp),
         0x6D: ("ADC", "abs", cpu.op_adc),
         0x6E: ("ROR", "abs", cpu.op_ror),
+        0x6F: ("RRA", "abs", cpu.op_rra),
         0x70: ("BVS", "rel", lambda c, m: c.op_branch(m, c.get_flag(c.V_FLAG))),
         0x71: ("ADC", "indy", cpu.op_adc),
+        0x73: ("RRA", "indy", cpu.op_rra),
         0x75: ("ADC", "zpx", cpu.op_adc),
         0x76: ("ROR", "zpx", cpu.op_ror),
+        0x77: ("RRA", "zpx", cpu.op_rra),
         0x78: ("SEI", "impl", cpu.op_sei),
         0x79: ("ADC", "absy", cpu.op_adc),
+        0x7B: ("RRA", "absy", cpu.op_rra),
         0x7D: ("ADC", "absx", cpu.op_adc),
         0x7E: ("ROR", "absx", cpu.op_ror),
+        0x7F: ("RRA", "absx", cpu.op_rra),
         0x81: ("STA", "indx", cpu.op_sta),
         0x84: ("STY", "zp", cpu.op_sty),
         0x85: ("STA", "zp", cpu.op_sta),
