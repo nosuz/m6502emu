@@ -21,6 +21,7 @@ class CPU6502:
     console: Optional[ConsoleIO] = None
     pet_line_buffer: list[int] = field(default_factory=list)
     apple2_line_buffer: list[int] = field(default_factory=list)
+    apple2_ctrl_c_pending: bool = False
 
     a: int = 0x00
     x: int = 0x00
@@ -39,11 +40,15 @@ class CPU6502:
     V_FLAG: FlagMask = 0x40
     N_FLAG: FlagMask = 0x80
 
+    def __post_init__(self) -> None:
+        self.memory.read_override = self._read_override
+
     def reset(self, start_addr: int) -> None:
         self.pc = start_addr & 0xFFFF
         self.sp = 0xFD
         self.p = 0x24
         self.halted = False
+        self.apple2_ctrl_c_pending = False
 
     def run(self, max_instructions: int | None = None) -> None:
         executed = 0
@@ -54,6 +59,7 @@ class CPU6502:
                 break
 
     def step(self) -> None:
+        # no global ctrl-c handling; defer to KERNAL/BIOS routines
         pc_before = self.pc
         opcode = self.fetch8()
         if opcode not in OPCODES:
@@ -191,8 +197,13 @@ class CPU6502:
                 self.op_rts("impl")
                 return
             if addr == self.io_profile.chrout_addr:
-                translate = self.io_profile.name != "pet"
-                self.console.write_char(self.a, translate_cr=translate)
+                if self.io_profile.name == "pet":
+                    if (self.a & 0x7F) == 0x0A:
+                        self.op_rts("impl")
+                        return
+                    self.console.write_char(self.a, translate_cr=True)
+                else:
+                    self.console.write_char(self.a, translate_cr=True)
                 self.op_rts("impl")
                 return
         self.pc = addr
@@ -228,6 +239,15 @@ class CPU6502:
             self.op_rts("impl")
             return True
         if addr == 0xFFE1:  # ISCNTC
+            value = self.console.read_char_nonblocking()
+            if value == 0x03:
+                self.a = 0x00
+                self.update_zn(self.a)
+                self.set_flag(self.C_FLAG, False)
+                self.op_rts("impl")
+                return True
+            if value is not None:
+                self.console.push_back(value)
             self.a = 0x00
             self.update_zn(self.a)
             self.set_flag(self.C_FLAG, False)
@@ -250,6 +270,13 @@ class CPU6502:
 
     def _handle_apple2_kernal(self, addr: int) -> bool:
         if addr == 0xFD0C:  # RDKEY
+            if self.apple2_ctrl_c_pending:
+                self.apple2_ctrl_c_pending = False
+                self.a = 0x03
+                self.update_zn(self.a)
+                self.set_flag(self.C_FLAG, False)
+                self.op_rts("impl")
+                return True
             if not self.apple2_line_buffer:
                 while True:
                     value = self.console.read_char() & 0xFF
@@ -277,6 +304,9 @@ class CPU6502:
                 value = self.console.read_char() & 0xFF
                 if value == 0x00:
                     value = 0x0D
+                if value == 0x03:
+                    self.apple2_ctrl_c_pending = True
+                    break
                 if value in (0x08, 0x7F):
                     if x > 0:
                         x -= 1
@@ -299,6 +329,21 @@ class CPU6502:
             self.op_rts("impl")
             return True
         return False
+
+    def _read_override(self, addr: int) -> int | None:
+        if self.io_profile and self.io_profile.name == "apple2" and self.console:
+            if addr == 0xC000:
+                if self.apple2_ctrl_c_pending:
+                    return 0x83
+                value = self.console.read_char_nonblocking()
+                if value is None:
+                    return 0x00
+                if value == 0x03:
+                    self.apple2_ctrl_c_pending = True
+                    return 0x83
+                self.console.push_back(value)
+                return 0x00
+        return None
 
     def op_jmp(self, mode: str) -> None:
         addr, _ = self.addr(mode)

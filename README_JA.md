@@ -96,6 +96,28 @@ PET 版 WozMon の起動:
   --start 0xFF00
 ```
 
+## MSBASIC
+
+`msbasic/orig` のROMを使って Commodore BASIC 2（PETプロファイル）を起動:
+
+```bash
+./run_m6502emu.sh \
+  --io pet \
+  --rom /workspaces/msbasic/orig/cbmbasic2.bin:0xC000 \
+  --start 0xE116
+```
+
+注意: PETのMSBASICでは、Ctrl-Cによる停止が現在利用できません。
+
+`msbasic/orig` のROMを使って AppleSoft（Apple IIプロファイル）を起動:
+
+```bash
+./run_m6502emu.sh \
+  --io apple2 \
+  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --start 0x2755
+```
+
 ## テスト
 
 ```bash

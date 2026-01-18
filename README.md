@@ -98,6 +98,28 @@ Run PET WozMon:
   --start 0xFF00
 ```
 
+## MSBASIC
+
+Run Commodore BASIC 2 (PET profile) using the ROM from `msbasic/orig`:
+
+```bash
+./run_m6502emu.sh \
+  --io pet \
+  --rom /workspaces/msbasic/orig/cbmbasic2.bin:0xC000 \
+  --start 0xE116
+```
+
+Note: Ctrl-C is not supported for PET MSBASIC in this emulator at the moment.
+
+Run AppleSoft (Apple II profile) using the ROM from `msbasic/orig`:
+
+```bash
+./run_m6502emu.sh \
+  --io apple2 \
+  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --start 0x2755
+```
+
 ## Tests
 
 ```bash

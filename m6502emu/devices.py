@@ -15,7 +15,10 @@ class ConsoleIO:
     def read_char_nonblocking(self) -> int | None:
         raise NotImplementedError
 
-    def write_char(self, value: int) -> None:
+    def push_back(self, value: int) -> None:
+        raise NotImplementedError
+
+    def write_char(self, value: int, translate_cr: bool = True) -> None:
         raise NotImplementedError
 
 
@@ -51,6 +54,9 @@ class StdioConsole(ConsoleIO):
         if byte is None:
             return None
         return self._handle_byte(byte)
+
+    def push_back(self, value: int) -> None:
+        self._buffer.insert(0, value & 0xFF)
 
     def _read_available_byte(self) -> int | None:
         if select.select([sys.stdin], [], [], 0)[0]:
