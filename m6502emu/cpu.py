@@ -325,7 +325,11 @@ class CPU6502:
             self.set_flag(self.C_FLAG, False)
             self.op_rts("impl")
             return True
-        if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864, 0xFB2F, 0xFB40, 0xFECD, 0xFEFD):
+        if addr in (0xFB2F, 0xFB40):  # Apple II monitor output variants
+            self.console.write_char(self.a, translate_cr=True)
+            self.op_rts("impl")
+            return True
+        if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864, 0xFECD, 0xFEFD):
             self.op_rts("impl")
             return True
         return False
