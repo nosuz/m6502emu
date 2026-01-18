@@ -129,6 +129,12 @@ PET 版 WozMon の起動:
 
 注意: MSBASICでは、Ctrl-Cによるコードの停止が利用できます。
 
+マンデルブロ集合サンプル（BASICプログラム）:
+
+- PET: `mandelbrot_pet.bas`
+- Apple II: `mandelbrot_apple2.bas`
+- 注意: AppleSoft BASIC では REM 行で `?SYNTAX ERR` が出る場合があるため、その際は REM 行を削除してください。
+
 
 ## テスト
 

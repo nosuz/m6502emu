@@ -132,6 +132,12 @@ When prompted with `MEMORY SIZE?`, just hit `Enter` key.
 
 Note: Ctrl+C stops MSBASIC programs.
 
+Mandelbrot sample (BASIC programs):
+
+- PET: `mandelbrot_pet.bas`
+- Apple II: `mandelbrot_apple2.bas`
+- Note: AppleSoft BASIC may reject REM lines in some setups; remove them if you see `?SYNTAX ERR`.
+
 ## Tests
 
 ```bash
