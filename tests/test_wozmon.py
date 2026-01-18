@@ -10,6 +10,7 @@ import pytest
 WOZMON_DIR = Path("/workspaces/6502/asm/wozmon")
 VARIANTS = [
     ("apple1", "wozmon-apple1.bin"),
+    ("apple2", "wozmon-apple2.bin"),
     ("pet", "wozmon-pet.bin"),
 ]
 
@@ -74,6 +75,8 @@ def test_wozmon_run_prints_a(io_profile: str, bin_name: str) -> None:
     bin_path = ensure_wozmon_bin(bin_name)
     if io_profile == "pet":
         program = b"\r3000: A9 41 20 D2 FF 60\r3000\rR\r"
+    elif io_profile == "apple2":
+        program = b"\r3000: A9 41 20 ED FD 60\r3000\rR\r"
     else:
         program = b"\r3000: A9 41 20 04 F0 60\r3000\rR\r"
     output = run_wozmon(bin_path, io_profile, program)
@@ -85,6 +88,8 @@ def test_wozmon_input_echo(io_profile: str, bin_name: str) -> None:
     bin_path = ensure_wozmon_bin(bin_name)
     if io_profile == "pet":
         program = b"\r3000: 20 CF FF 20 D2 FF 60\r3000\rR\rX\r"
+    elif io_profile == "apple2":
+        program = b"\r3000: 20 0C FD 20 ED FD 60\r3000\rR\rX\r"
     else:
         program = b"\r3000: 20 01 F0 20 04 F0 60\r3000\rR\rX\r"
     output = run_wozmon(bin_path, io_profile, program)

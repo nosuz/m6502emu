@@ -87,6 +87,15 @@ Apple I 版 WozMon の起動:
   --start 0xFF00
 ```
 
+Apple II 版 WozMon の起動:
+
+```bash
+./run_m6502emu.sh \
+  --io apple2 \
+  --rom /workspaces/6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
+  --start 0xFF00
+```
+
 PET 版 WozMon の起動:
 
 ```bash

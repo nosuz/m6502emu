@@ -89,6 +89,15 @@ Run Apple I WozMon:
   --start 0xFF00
 ```
 
+Run Apple II WozMon:
+
+```bash
+./run_m6502emu.sh \
+  --io apple2 \
+  --rom /workspaces/6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
+  --start 0xFF00
+```
+
 Run PET WozMon:
 
 ```bash
