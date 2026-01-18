@@ -48,6 +48,17 @@ def resolve_start_addr(memory: Memory, start: int | None) -> int:
     return (hi << 8) | lo
 
 
+def init_apple2_basic_vars(memory: Memory, mem_size: int = 0xC000) -> None:
+    mem_size &= 0xFFFF
+    lo = mem_size & 0xFF
+    hi = (mem_size >> 8) & 0xFF
+    memory.write8(0x0072, lo)  # FRETOP
+    memory.write8(0x0073, hi)
+    memory.write8(0x0076, lo)  # MEMSIZ
+    memory.write8(0x0077, hi)
+    memory.add_read_only_range(mem_size, memory.size)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="m6502emu")
     parser.add_argument(
@@ -121,6 +132,8 @@ def main() -> int:
     load_roms(memory, args.rom)
 
     profile = PROFILES[args.io]
+    if profile.name == "apple2":
+        init_apple2_basic_vars(memory)
 
     logger = None
     if args.log:

@@ -11,6 +11,17 @@ class Memory:
         self.data = bytearray(self.size)
         self.loaded = bytearray(self.size)
         self.read_override = None
+        self.read_only_ranges: list[tuple[int, int]] = []
+
+    def add_read_only_range(self, start: int, end: int) -> None:
+        start &= 0xFFFF
+        if end <= 0:
+            return
+        if end > self.size:
+            end = self.size
+        if start >= end:
+            return
+        self.read_only_ranges.append((start, end))
 
     def load_rom(self, addr: int, blob: bytes) -> None:
         addr &= 0xFFFF
@@ -32,4 +43,8 @@ class Memory:
         return self.loaded[addr & 0xFFFF] != 0
 
     def write8(self, addr: int, value: int) -> None:
-        self.data[addr & 0xFFFF] = value & 0xFF
+        masked = addr & 0xFFFF
+        for start, end in self.read_only_ranges:
+            if start <= masked < end:
+                return
+        self.data[masked] = value & 0xFF

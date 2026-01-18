@@ -128,7 +128,7 @@ Run AppleSoft (Apple II profile) using the ROM from `msbasic/orig`:
   --start 0x2755
 ```
 
-When prompted with `MEMORY SIZE?`, enter a large value such as `49152`.
+When prompted with `MEMORY SIZE?`, just hit `Enter` key.
 
 Note: Ctrl+C stops MSBASIC programs.
 

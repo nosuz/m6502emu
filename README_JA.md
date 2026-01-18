@@ -125,7 +125,7 @@ PET 版 WozMon の起動:
   --start 0x2755
 ```
 
-`MEMORY SIZE?` の入力では、`49152` など大きい値を入力してください。
+`MEMORY SIZE?` の入力では、そのまま`Enter`キーを押してください。
 
 注意: MSBASICでは、Ctrl-Cによるコードの停止が利用できます。
 
