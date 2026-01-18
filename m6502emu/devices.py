@@ -12,6 +12,9 @@ class ConsoleIO:
     def read_char(self) -> int:
         raise NotImplementedError
 
+    def read_char_nonblocking(self) -> int | None:
+        raise NotImplementedError
+
     def write_char(self, value: int) -> None:
         raise NotImplementedError
 
@@ -39,7 +42,24 @@ class StdioConsole(ConsoleIO):
         data = sys.stdin.buffer.read(1)
         if not data:
             return 0
-        byte = data[0]
+        return self._handle_byte(data[0])
+
+    def read_char_nonblocking(self) -> int | None:
+        if self._buffer:
+            return self._buffer.pop(0)
+        byte = self._read_available_byte()
+        if byte is None:
+            return None
+        return self._handle_byte(byte)
+
+    def _read_available_byte(self) -> int | None:
+        if select.select([sys.stdin], [], [], 0)[0]:
+            data = sys.stdin.buffer.read(1)
+            if data:
+                return data[0]
+        return None
+
+    def _handle_byte(self, byte: int) -> int:
         if 0x61 <= byte <= 0x7A:
             byte -= 0x20
         if byte == 0x0A:
@@ -73,19 +93,15 @@ class StdioConsole(ConsoleIO):
             return byte
         return byte
 
-    def _read_available_byte(self) -> int | None:
-        if select.select([sys.stdin], [], [], 0)[0]:
-            data = sys.stdin.buffer.read(1)
-            if data:
-                return data[0]
-        return None
-
-    def write_char(self, value: int) -> None:
+    def write_char(self, value: int, translate_cr: bool = True) -> None:
         byte = value & 0x7F
         if byte == 0x0D:
             if self._last_was_cr:
                 return
-            sys.stdout.buffer.write(b"\r\n")
+            if translate_cr:
+                sys.stdout.buffer.write(b"\r\n")
+            else:
+                sys.stdout.buffer.write(b"\r")
             self._last_was_cr = True
         else:
             sys.stdout.buffer.write(bytes([byte]))

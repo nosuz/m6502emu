@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Tuple
 
 from .devices import ConsoleIO
@@ -19,6 +19,8 @@ class CPU6502:
     logger: Optional[TraceLogger] = None
     io_profile: Optional[IOProfile] = None
     console: Optional[ConsoleIO] = None
+    pet_line_buffer: list[int] = field(default_factory=list)
+    apple2_line_buffer: list[int] = field(default_factory=list)
 
     a: int = 0x00
     x: int = 0x00
@@ -177,16 +179,126 @@ class CPU6502:
         self.push8((return_addr >> 8) & 0xFF)
         self.push8(return_addr & 0xFF)
         if self.io_profile and self.console:
+            if self.io_profile.name == "pet":
+                if self._handle_pet_kernal(addr):
+                    return
+            if self.io_profile.name == "apple2":
+                if self._handle_apple2_kernal(addr):
+                    return
             if addr == self.io_profile.chrin_addr:
                 self.a = self.console.read_char() & 0xFF
                 self.update_zn(self.a)
                 self.op_rts("impl")
                 return
             if addr == self.io_profile.chrout_addr:
-                self.console.write_char(self.a)
+                translate = self.io_profile.name != "pet"
+                self.console.write_char(self.a, translate_cr=translate)
                 self.op_rts("impl")
                 return
         self.pc = addr
+
+    def _handle_pet_kernal(self, addr: int) -> bool:
+        if addr == 0xFFCF:  # CHRIN
+            if not self.pet_line_buffer:
+                while True:
+                    value = self.console.read_char() & 0xFF
+                    if value == 0x00:
+                        self.pet_line_buffer.append(0x0D)
+                        break
+                    if value in (0x08, 0x7F):
+                        if self.pet_line_buffer:
+                            self.pet_line_buffer.pop()
+                            for ch in (0x08, 0x20, 0x08):
+                                self.console.write_char(ch)
+                        continue
+                    self.pet_line_buffer.append(value)
+                    if value == 0x0D:
+                        break
+                    self.console.write_char(value)
+            self.a = self.pet_line_buffer.pop(0) & 0xFF
+            self.update_zn(self.a)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr == 0xFFE4:  # GETIN
+            value = self.console.read_char_nonblocking()
+            self.a = 0x00 if value is None else (value & 0xFF)
+            self.update_zn(self.a)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr == 0xFFE1:  # ISCNTC
+            self.a = 0x00
+            self.update_zn(self.a)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr in (0xFFC0, 0xFFC3, 0xFFC6, 0xFFC9, 0xFFCC, 0xFFE7):  # OPEN/CLOSE/CHKIN/CHKOUT/CLRCH/CLALL
+            self.a = 0x00
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr in (0xFFD5, 0xFFD8, 0xFFDB):  # LOAD/SAVE/VERIFY (not implemented)
+            self.a = 0x00
+            self.set_flag(self.C_FLAG, True)
+            self.op_rts("impl")
+            return True
+        if addr == 0xFFDE:  # SYS
+            self.op_rts("impl")
+            return True
+        return False
+
+    def _handle_apple2_kernal(self, addr: int) -> bool:
+        if addr == 0xFD0C:  # RDKEY
+            if not self.apple2_line_buffer:
+                while True:
+                    value = self.console.read_char() & 0xFF
+                    if value == 0x00:
+                        self.apple2_line_buffer.append(0x0D)
+                        break
+                    if value in (0x08, 0x7F):
+                        if self.apple2_line_buffer:
+                            self.apple2_line_buffer.pop()
+                            for ch in (0x08, 0x20, 0x08):
+                                self.console.write_char(ch)
+                        continue
+                    self.apple2_line_buffer.append(value)
+                    if value == 0x0D:
+                        break
+                    self.console.write_char(value)
+            self.a = self.apple2_line_buffer.pop(0) & 0xFF
+            self.update_zn(self.a)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr == 0xFD6A:  # LINE INPUT (Apple II monitor)
+            x = 0
+            while True:
+                value = self.console.read_char() & 0xFF
+                if value == 0x00:
+                    value = 0x0D
+                if value in (0x08, 0x7F):
+                    if x > 0:
+                        x -= 1
+                        for ch in (0x08, 0x20, 0x08):
+                            self.console.write_char(ch)
+                        continue
+                self.memory.write8(0x0200 + x, value | 0x80)
+                x = (x + 1) & 0xFF
+                if value == 0x0D or x == 0x00:
+                    if value == 0x0D:
+                        self.console.write_char(0x0D)
+                    break
+                self.console.write_char(value)
+            self.x = x
+            self.update_zn(self.x)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return True
+        if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864, 0xFB2F, 0xFB40, 0xFECD, 0xFEFD):
+            self.op_rts("impl")
+            return True
+        return False
 
     def op_jmp(self, mode: str) -> None:
         addr, _ = self.addr(mode)
