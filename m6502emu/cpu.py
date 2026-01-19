@@ -28,6 +28,7 @@ class CPU6502:
     y: int = 0x00
     sp: int = 0xFD
     pc: int = 0x0000
+    last_pc: int = 0x0000
     p: int = 0x24
     halted: bool = False
 
@@ -61,6 +62,7 @@ class CPU6502:
     def step(self) -> None:
         # no global ctrl-c handling; defer to KERNAL/BIOS routines
         pc_before = self.pc
+        self.last_pc = pc_before
         opcode = self.fetch8()
         if opcode not in OPCODES:
             raise NotImplementedError(f"opcode 0x{opcode:02X} not implemented")
@@ -154,15 +156,8 @@ class CPU6502:
         raise ValueError(f"unknown addressing mode: {mode}")
 
     def op_brk(self, _mode: str) -> None:
-        self.pc = (self.pc + 1) & 0xFFFF
-        self.push8((self.pc >> 8) & 0xFF)
-        self.push8(self.pc & 0xFF)
-        self.set_flag(self.B_FLAG, True)
-        self.push8(self.p)
-        self.set_flag(self.I_FLAG, True)
-        lo = self.memory.read8(0xFFFE)
-        hi = self.memory.read8(0xFFFF)
-        self.pc = (hi << 8) | lo
+        print(f"BRK at ${self.last_pc:04X}", end="\r\n")
+        self.halted = True
 
     def op_rti(self, _mode: str) -> None:
         self.p = self.pull8()
