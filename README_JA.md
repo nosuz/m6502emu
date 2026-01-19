@@ -131,9 +131,19 @@ PET 版 WozMon の起動:
 
 マンデルブロ集合サンプル（BASICプログラム）:
 
-- PET: `mandelbrot_pet.bas`
-- Apple II: `mandelbrot_apple2.bas`
+- PET: `mandelbrot/mandelbrot_pet.bas`
+- Apple II: `mandelbrot/mandelbrot_apple2.bas`
 - 注意: AppleSoft BASIC では REM 行で `?SYNTAX ERR` が出る場合があるため、その際は REM 行を削除してください。
+
+## C言語
+
+マンデルブロ集合サンプル（cc65, PET/Apple II）:
+
+```bash
+make -C mandelbrot mandelbrot
+./run_m6502emu.sh --io pet mandelbrot_pet
+./run_m6502emu.sh --io apple2 mandelbrot_apple2
+```
 
 
 ## テスト

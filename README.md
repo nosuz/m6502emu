@@ -134,9 +134,19 @@ Note: Ctrl+C stops MSBASIC programs.
 
 Mandelbrot sample (BASIC programs):
 
-- PET: `mandelbrot_pet.bas`
-- Apple II: `mandelbrot_apple2.bas`
+- PET: `mandelbrot/mandelbrot_pet.bas`
+- Apple II: `mandelbrot/mandelbrot_apple2.bas`
 - Note: AppleSoft BASIC may reject REM lines in some setups; remove them if you see `?SYNTAX ERR`.
+
+## C lang
+
+Mandelbrot sample (cc65, PET/Apple II):
+
+```bash
+make -C mandelbrot mandelbrot
+./run_m6502emu.sh --io pet mandelbrot_pet
+./run_m6502emu.sh --io apple2 mandelbrot_apple2
+```
 
 ## Tests
 

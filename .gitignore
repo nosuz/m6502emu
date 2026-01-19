@@ -2,3 +2,5 @@ AGENTS.md
 .codex/
 __pycache__/
 *.log
+*.o
+*.dis
