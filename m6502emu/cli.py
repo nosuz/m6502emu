@@ -38,14 +38,22 @@ def load_roms(memory: Memory, rom_args: Iterable[str]) -> None:
         memory.load_rom(addr, blob)
 
 
-def resolve_start_addr(memory: Memory, start: int | None) -> int:
+def resolve_start_addr(memory: Memory, start: int | None, bin_start: int | None) -> int:
     if start is not None:
         return start & 0xFFFF
+    if bin_start is not None:
+        return bin_start & 0xFFFF
     if not (memory.is_loaded(0xFFFC) and memory.is_loaded(0xFFFD)):
         raise SystemExit("reset vector not available; use --start")
     lo = memory.read8(0xFFFC)
     hi = memory.read8(0xFFFD)
     return (hi << 8) | lo
+
+
+def load_plain_bin(memory: Memory, path: Path, addr: int = 0x0200) -> int:
+    data = path.read_bytes()
+    memory.load_rom(addr, data)
+    return addr & 0xFFFF
 
 
 def init_apple2_basic_vars(memory: Memory, mem_size: int = 0xC000) -> None:
@@ -61,6 +69,11 @@ def init_apple2_basic_vars(memory: Memory, mem_size: int = 0xC000) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="m6502emu")
+    parser.add_argument(
+        "bin",
+        nargs="?",
+        help="binary to load at $0200 when no --rom/--start are given",
+    )
     parser.add_argument(
         "--rom",
         action="append",
@@ -125,11 +138,15 @@ def main() -> int:
     if args.kill:
         return kill_running()
 
-    if not args.rom:
-        raise SystemExit("--rom is required unless --kill is used")
+    if not args.rom and not args.bin:
+        raise SystemExit("--rom or a binary file is required unless --kill is used")
 
     memory = Memory()
-    load_roms(memory, args.rom)
+    bin_start = None
+    if args.bin:
+        bin_start = load_plain_bin(memory, Path(args.bin))
+    if args.rom:
+        load_roms(memory, args.rom)
 
     profile = PROFILES[args.io]
     if profile.name == "apple2":
@@ -144,7 +161,7 @@ def main() -> int:
     try:
         with StdioConsole() as console:
             cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
-            cpu.reset(resolve_start_addr(memory, args.start))
+            cpu.reset(resolve_start_addr(memory, args.start, bin_start))
             try:
                 cpu.run(max_instructions=args.max_steps)
             except EmulatorExit:
