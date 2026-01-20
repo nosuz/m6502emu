@@ -154,18 +154,8 @@ make -C mandelbrot mandelbrot
 PYTHONPATH=/workspaces pytest -q
 ```
 
-## Devcontainer (runtime)
+## Dev Container
 
-Build and run the runtime container:
+This repository includes Dev Container settings. When you open it in VS Code, you will be prompted to build and open a Dev Container for running the emulator.
 
-```bash
-cd /workspaces/.devcontainer
-docker compose build runtime
-docker compose run --rm runtime
-```
-
-In the container, run the emulator from `/workspaces`:
-
-```bash
-PYTHONPATH=/workspaces python -m m6502emu --help
-```
+You can also set `TARGET=dev` in `.devcontainer/.env` to build a Dev Container that includes `Codex`.

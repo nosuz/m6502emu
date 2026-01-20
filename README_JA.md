@@ -152,18 +152,8 @@ make -C mandelbrot mandelbrot
 PYTHONPATH=/workspaces pytest -q
 ```
 
-## Devcontainer（runtime）
+## Dev Container
 
-runtime 用のコンテナをビルドして起動します。
+このレポジトリには、Dev Container用の設定が入っています。VSCodeでこのレポジトリを開くと、エミュレータを動かすためのDev Containerを作成して開くか尋ねるダイアログが表示されます。
 
-```bash
-cd /workspaces/.devcontainer
-docker compose build runtime
-docker compose run --rm runtime
-```
-
-コンテナ内では `/workspaces` からエミュレータを実行してください。
-
-```bash
-PYTHONPATH=/workspaces python -m m6502emu --help
-```
+また、`.devcontainer/.env`に`TARGET=dev`を設定することで、`Codex`を使用できるDev Containerを作成することができます。
