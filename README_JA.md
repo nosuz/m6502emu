@@ -141,8 +141,8 @@ PET 版 WozMon の起動:
 
 ```bash
 make -C mandelbrot mandelbrot
-./run_m6502emu.sh --io pet mandelbrot_pet
-./run_m6502emu.sh --io apple2 mandelbrot_apple2
+./run_m6502emu.sh --io pet mandelbrot/mandelbrot_pet.app
+./run_m6502emu.sh --io apple2 mandelbrot/mandelbrot_apple2.app
 ```
 
 
