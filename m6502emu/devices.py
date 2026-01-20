@@ -12,6 +12,9 @@ class ConsoleIO:
     def read_char(self) -> int:
         raise NotImplementedError
 
+    def read_char_raw(self) -> int:
+        raise NotImplementedError
+
     def read_char_nonblocking(self) -> int | None:
         raise NotImplementedError
 
@@ -47,6 +50,14 @@ class StdioConsole(ConsoleIO):
             return 0
         return self._handle_byte(data[0])
 
+    def read_char_raw(self) -> int:
+        if self._buffer:
+            return self._buffer.pop(0)
+        data = sys.stdin.buffer.read(1)
+        if not data:
+            return 0
+        return self._handle_byte(data[0], upper=False)
+
     def read_char_nonblocking(self) -> int | None:
         if self._buffer:
             return self._buffer.pop(0)
@@ -65,8 +76,8 @@ class StdioConsole(ConsoleIO):
                 return data[0]
         return None
 
-    def _handle_byte(self, byte: int) -> int:
-        if 0x61 <= byte <= 0x7A:
+    def _handle_byte(self, byte: int, upper: bool = True) -> int:
+        if upper and 0x61 <= byte <= 0x7A:
             byte -= 0x20
         if byte == 0x0A:
             byte = 0x0D

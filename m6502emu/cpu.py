@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
 from .devices import ConsoleIO
@@ -22,6 +23,11 @@ class CPU6502:
     pet_line_buffer: list[int] = field(default_factory=list)
     apple2_line_buffer: list[int] = field(default_factory=list)
     apple2_ctrl_c_pending: bool = False
+    apple2_tape_filename: str | None = None
+    apple2_tape_offset: int = 0
+    apple2_last_filename: str | None = None
+    apple2_last_op: str | None = None
+    apple2_pending_verify: bool = False
 
     a: int = 0x00
     x: int = 0x00
@@ -275,6 +281,8 @@ class CPU6502:
             if not self.apple2_line_buffer:
                 while True:
                     value = self.console.read_char() & 0xFF
+                    if 0x61 <= value <= 0x7A:
+                        value -= 0x20
                     if value == 0x00:
                         self.apple2_line_buffer.append(0x0D)
                         break
@@ -297,6 +305,10 @@ class CPU6502:
             x = 0
             while True:
                 value = self.console.read_char() & 0xFF
+                if 0x61 <= value <= 0x7A:
+                    value -= 0x20
+                if value == 0x0A:
+                    value = 0x0D
                 if value == 0x00:
                     value = 0x0D
                 if value == 0x03:
@@ -324,10 +336,138 @@ class CPU6502:
             self.console.write_char(self.a, translate_cr=True)
             self.op_rts("impl")
             return True
-        if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864, 0xFECD, 0xFEFD):
+        if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864):
             self.op_rts("impl")
             return True
+        if addr == 0xFECD:  # Apple II SAVE stub
+            self._apple2_save()
+            return True
+        if addr == 0xFEFD:  # Apple II LOAD stub
+            self._apple2_load()
+            return True
         return False
+
+    def _apple2_read_range(self) -> tuple[int, int]:
+        start = self.memory.read8(0x003C) | (self.memory.read8(0x003D) << 8)
+        end = self.memory.read8(0x003E) | (self.memory.read8(0x003F) << 8)
+        return start & 0xFFFF, end & 0xFFFF
+
+    def _apple2_is_pointer_setup(self) -> bool:
+        lo1 = self.memory.read8(0x003C)
+        hi1 = self.memory.read8(0x003D)
+        lo2 = self.memory.read8(0x003E)
+        hi2 = self.memory.read8(0x003F)
+        return hi1 == 0x00 and hi2 == 0x00 and lo1 == 0x6C and lo2 == 0x6E
+
+    def _apple2_kernal_success(self, do_rts: bool = True) -> None:
+        self.a = 0x00
+        self.set_flag(self.C_FLAG, False)
+        if do_rts:
+            self.op_rts("impl")
+
+    def _apple2_kernal_error(self, do_rts: bool = True) -> None:
+        self.a = 0x00
+        self.set_flag(self.C_FLAG, True)
+        if do_rts:
+            self.op_rts("impl")
+
+    def _prompt_filename(self, prompt: str) -> str:
+        if not self.console:
+            return ""
+        while True:
+            for ch in prompt:
+                self.console.write_char(ord(ch))
+            name_bytes: list[int] = []
+            while True:
+                value = self.console.read_char_raw() & 0xFF
+                if value == 0x0D:
+                    self.console.write_char(0x0D)
+                    break
+                if value in (0x08, 0x7F):
+                    if name_bytes:
+                        name_bytes.pop()
+                        for ch in (0x08, 0x20, 0x08):
+                            self.console.write_char(ch, translate_cr=False)
+                    continue
+                name_bytes.append(value)
+                self.console.write_char(value)
+            name = bytes(name_bytes).decode("latin-1").strip()
+            if name.startswith('"') and name.endswith('"') and len(name) >= 2:
+                name = name[1:-1].strip()
+            if name:
+                return name
+
+    def _apple2_save(self, do_rts: bool = True) -> None:
+        start, end = self._apple2_read_range()
+        if end < start:
+            self._apple2_kernal_error(do_rts)
+            return
+        pointer_setup = self._apple2_is_pointer_setup()
+        if pointer_setup:
+            self.apple2_tape_filename = self._prompt_filename("SAVE filename? ")
+            self.apple2_tape_offset = 0
+            self.apple2_last_filename = self.apple2_tape_filename
+            mode = "wb"
+            offset = 0
+        else:
+            if not self.apple2_tape_filename:
+                self.apple2_tape_filename = self._prompt_filename("SAVE filename? ")
+                self.apple2_tape_offset = 0
+            mode = "ab"
+            offset = self.apple2_tape_offset
+        try:
+            data = bytes(self.memory.data[start : end + 1])
+            with Path(self.apple2_tape_filename).open(mode) as handle:
+                if offset:
+                    handle.seek(offset)
+                handle.write(data)
+            self.apple2_tape_offset += len(data)
+            self._apple2_kernal_success(do_rts)
+        except OSError:
+            self._apple2_kernal_error(do_rts)
+        if not pointer_setup:
+            self.apple2_tape_filename = None
+            self.apple2_tape_offset = 0
+            self.apple2_last_op = "save"
+            self.apple2_pending_verify = True
+
+    def _apple2_load(self, do_rts: bool = True) -> None:
+        start, end = self._apple2_read_range()
+        pointer_setup = self._apple2_is_pointer_setup()
+        if pointer_setup:
+            if self.apple2_pending_verify and self.apple2_last_filename:
+                self.apple2_tape_filename = self.apple2_last_filename
+                self.apple2_pending_verify = False
+            else:
+                self.apple2_tape_filename = self._prompt_filename("LOAD filename? ")
+                self.apple2_last_filename = self.apple2_tape_filename
+            self.apple2_tape_offset = 0
+        elif not self.apple2_tape_filename:
+            self.apple2_tape_filename = self._prompt_filename("LOAD filename? ")
+            self.apple2_tape_offset = 0
+        try:
+            data = Path(self.apple2_tape_filename).read_bytes()
+            length = (end - start + 1) & 0xFFFF
+            if length == 0:
+                self._apple2_kernal_error(do_rts)
+                return
+            chunk = data[self.apple2_tape_offset : self.apple2_tape_offset + length]
+            if not chunk:
+                self._apple2_kernal_error(do_rts)
+                return
+            for offset, value in enumerate(chunk):
+                self.memory.write8(start + offset, value)
+            end = (start + len(chunk) - 1) & 0xFFFF
+            self.memory.write8(0x003E, end & 0xFF)
+            self.memory.write8(0x003F, (end >> 8) & 0xFF)
+            self.apple2_tape_offset += len(chunk)
+            self._apple2_kernal_success(do_rts)
+        except OSError:
+            self._apple2_kernal_error(do_rts)
+        if not pointer_setup:
+            self.apple2_tape_filename = None
+            self.apple2_tape_offset = 0
+            self.apple2_last_op = "load"
 
     def _read_override(self, addr: int) -> int | None:
         if self.io_profile and self.io_profile.name == "apple2" and self.console:
@@ -348,6 +488,13 @@ class CPU6502:
         addr, _ = self.addr(mode)
         if addr is None:
             raise ValueError("JMP requires address")
+        if self.io_profile and self.io_profile.name == "apple2":
+            if addr == 0xFECD:  # Apple II SAVE stub
+                self._apple2_save(do_rts=False)
+                return
+            if addr == 0xFEFD:  # Apple II LOAD stub
+                self._apple2_load(do_rts=False)
+                return
         self.pc = addr
 
     def op_nop(self, _mode: str) -> None:
