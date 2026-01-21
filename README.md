@@ -134,9 +134,37 @@ Note: Ctrl+C stops MSBASIC programs.
 
 Mandelbrot sample (BASIC programs):
 
-- PET: `mandelbrot/mandelbrot_pet.bas`
-- Apple II: `mandelbrot/mandelbrot_apple2.bas`
+- PET: `mandelbrot/mandelbrot_pet.txt`
+- Apple II: `mandelbrot/mandelbrot_apple2.txt`
 - Note: AppleSoft BASIC may reject REM lines in some setups; remove them if you see `?SYNTAX ERR`.
+
+```bash
+./run_m6502emu.sh \
+  --io pet \
+  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --start 0xE123
+### COMMODORE BASIC ###
+ 31743 BYTES FREE
+READY.
+LOAD
+# asked filename
+LOAD filename? mandelbrot/mandelbrot_pet.bas
+READY.
+```
+
+```bash
+./run_m6502emu.sh \
+  --io apple2 \
+  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --start 0x2755
+
+MEMORY SIZE? # just Enter
+ 38399 BYTES FREE
+LOAD
+# asked filename
+LOAD filename? mandelbrot/mandelbrot_apple2.bas
+LIST
+```
 
 ## C lang
 
