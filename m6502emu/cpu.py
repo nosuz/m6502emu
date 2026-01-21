@@ -28,6 +28,7 @@ class CPU6502:
     apple2_last_filename: str | None = None
     apple2_last_op: str | None = None
     apple2_pending_verify: bool = False
+    pet_last_filename: str | None = None
 
     a: int = 0x00
     x: int = 0x00
@@ -69,6 +70,16 @@ class CPU6502:
         # no global ctrl-c handling; defer to KERNAL/BIOS routines
         pc_before = self.pc
         self.last_pc = pc_before
+        if self.io_profile and self.io_profile.name == "pet":
+            if pc_before == 0xFFD8:
+                self._pet_save()
+                return
+            if pc_before == 0xFFD5:
+                self._pet_load()
+                return
+            if pc_before == 0xFFDB:
+                self._pet_verify()
+                return
         opcode = self.fetch8()
         if opcode not in OPCODES:
             raise NotImplementedError(f"opcode 0x{opcode:02X} not implemented")
@@ -259,10 +270,14 @@ class CPU6502:
             self.set_flag(self.C_FLAG, False)
             self.op_rts("impl")
             return True
-        if addr in (0xFFD5, 0xFFD8, 0xFFDB):  # LOAD/SAVE/VERIFY (not implemented)
-            self.a = 0x00
-            self.set_flag(self.C_FLAG, True)
-            self.op_rts("impl")
+        if addr == 0xFFD8:  # SAVE
+            self._pet_save()
+            return True
+        if addr == 0xFFD5:  # LOAD
+            self._pet_load()
+            return True
+        if addr == 0xFFDB:  # VERIFY
+            self._pet_verify()
             return True
         if addr == 0xFFDE:  # SYS
             self.op_rts("impl")
@@ -469,6 +484,97 @@ class CPU6502:
             self.apple2_tape_offset = 0
             self.apple2_last_op = "load"
 
+    def _pet_read_ptrs(self) -> tuple[int, int]:
+        txttab = self.memory.read8(0x0028) | (self.memory.read8(0x0029) << 8)
+        vartab = self.memory.read8(0x002A) | (self.memory.read8(0x002B) << 8)
+        return txttab & 0xFFFF, vartab & 0xFFFF
+
+    def _pet_write_ptrs(self, txttab: int, vartab: int, strend: int) -> None:
+        self.memory.write8(0x0028, txttab & 0xFF)
+        self.memory.write8(0x0029, (txttab >> 8) & 0xFF)
+        self.memory.write8(0x002A, vartab & 0xFF)
+        self.memory.write8(0x002B, (vartab >> 8) & 0xFF)
+        self.memory.write8(0x002E, strend & 0xFF)
+        self.memory.write8(0x002F, (strend >> 8) & 0xFF)
+
+    def _pet_kernal_success(self) -> None:
+        self.a = 0x00
+        self.set_flag(self.C_FLAG, False)
+        self.op_rts("impl")
+
+    def _pet_kernal_error(self, message: str | None = None) -> None:
+        if message and self.console:
+            for ch in message:
+                self.console.write_char(ord(ch))
+            self.console.write_char(0x0D)
+        self.a = 0x00
+        self.set_flag(self.C_FLAG, True)
+        self.op_rts("impl")
+
+    def _pet_save(self) -> None:
+        txttab, vartab = self._pet_read_ptrs()
+        if vartab <= txttab:
+            self._pet_kernal_error()
+            return
+        filename = self._prompt_filename("SAVE filename? ")
+        if not filename:
+            self._pet_kernal_error()
+            return
+        try:
+            data = bytes(self.memory.data[txttab:vartab])
+            header = bytes([txttab & 0xFF, (txttab >> 8) & 0xFF])
+            Path(filename).write_bytes(header + data)
+            self.pet_last_filename = filename
+            self._pet_kernal_success()
+        except OSError:
+            self._pet_kernal_error()
+
+    def _pet_load(self) -> None:
+        filename = self._prompt_filename("LOAD filename? ")
+        if not filename:
+            self._pet_kernal_error()
+            return
+        try:
+            data = Path(filename).read_bytes()
+            if len(data) < 2:
+                self._pet_kernal_error()
+                return
+            load_addr = data[0] | (data[1] << 8)
+            payload = data[2:]
+            for offset, value in enumerate(payload):
+                self.memory.write8(load_addr + offset, value)
+            end = (load_addr + len(payload)) & 0xFFFF
+            self._pet_write_ptrs(load_addr, end, end)
+            self.pet_last_filename = filename
+            self._pet_kernal_success()
+        except OSError:
+            self._pet_kernal_error()
+
+    def _pet_verify(self) -> None:
+        filename = self._prompt_filename("VERIFY filename? ")
+        if not filename:
+            self._pet_kernal_error()
+            return
+        try:
+            data = Path(filename).read_bytes()
+            if len(data) < 2:
+                self._pet_kernal_error("?VERIFY ERROR")
+                return
+            load_addr = data[0] | (data[1] << 8)
+            payload = data[2:]
+            txttab, vartab = self._pet_read_ptrs()
+            expected_len = (vartab - txttab) & 0xFFFF
+            if load_addr != txttab or len(payload) != expected_len:
+                self._pet_kernal_error("?VERIFY ERROR")
+                return
+            for offset, value in enumerate(payload):
+                if self.memory.read8(load_addr + offset) != value:
+                    self._pet_kernal_error("?VERIFY ERROR")
+                    return
+            self._pet_kernal_success()
+        except OSError:
+            self._pet_kernal_error("?VERIFY ERROR")
+
     def _read_override(self, addr: int) -> int | None:
         if self.io_profile and self.io_profile.name == "apple2" and self.console:
             if addr == 0xC000:
@@ -488,6 +594,16 @@ class CPU6502:
         addr, _ = self.addr(mode)
         if addr is None:
             raise ValueError("JMP requires address")
+        if self.io_profile and self.io_profile.name == "pet":
+            if addr == 0xFFD8:  # SAVE
+                self._pet_save()
+                return
+            if addr == 0xFFD5:  # LOAD
+                self._pet_load()
+                return
+            if addr == 0xFFDB:  # VERIFY
+                self._pet_verify()
+                return
         if self.io_profile and self.io_profile.name == "apple2":
             if addr == 0xFECD:  # Apple II SAVE stub
                 self._apple2_save(do_rts=False)
