@@ -485,17 +485,53 @@ class CPU6502:
             self.apple2_last_op = "load"
 
     def _pet_read_ptrs(self) -> tuple[int, int]:
-        txttab = self.memory.read8(0x0028) | (self.memory.read8(0x0029) << 8)
-        vartab = self.memory.read8(0x002A) | (self.memory.read8(0x002B) << 8)
+        base = self._pet_choose_ptr_base()
+        txttab = self.memory.read8(base) | (self.memory.read8(base + 1) << 8)
+        vartab = self.memory.read8(base + 2) | (self.memory.read8(base + 3) << 8)
         return txttab & 0xFFFF, vartab & 0xFFFF
 
     def _pet_write_ptrs(self, txttab: int, vartab: int, strend: int) -> None:
-        self.memory.write8(0x0028, txttab & 0xFF)
-        self.memory.write8(0x0029, (txttab >> 8) & 0xFF)
-        self.memory.write8(0x002A, vartab & 0xFF)
-        self.memory.write8(0x002B, (vartab >> 8) & 0xFF)
-        self.memory.write8(0x002E, strend & 0xFF)
-        self.memory.write8(0x002F, (strend >> 8) & 0xFF)
+        base = self._pet_choose_ptr_base()
+        self.memory.write8(base, txttab & 0xFF)
+        self.memory.write8(base + 1, (txttab >> 8) & 0xFF)
+        self.memory.write8(base + 2, vartab & 0xFF)
+        self.memory.write8(base + 3, (vartab >> 8) & 0xFF)
+        # Clear array and string pointers to the end of program storage.
+        self.memory.write8(base + 4, vartab & 0xFF)
+        self.memory.write8(base + 5, (vartab >> 8) & 0xFF)
+        self.memory.write8(base + 6, strend & 0xFF)
+        self.memory.write8(base + 7, (strend >> 8) & 0xFF)
+        self.memory.write8(base + 8, strend & 0xFF)
+        self.memory.write8(base + 9, (strend >> 8) & 0xFF)
+
+    def _pet_choose_ptr_base(self) -> int:
+        if hasattr(self, "pet_ptr_base") and self.pet_ptr_base is not None:
+            return self.pet_ptr_base
+
+        def read16(addr: int) -> int:
+            return self.memory.read8(addr) | (self.memory.read8(addr + 1) << 8)
+
+        def score_base(base: int) -> int:
+            txttab = read16(base)
+            vartab = read16(base + 2)
+            score = 0
+            if 0x0400 <= txttab < 0xC000:
+                score += 2
+            if 0x0400 <= vartab < 0xC000 and vartab >= txttab:
+                score += 1
+            link = self.memory.read8(txttab) | (self.memory.read8(txttab + 1) << 8)
+            if link == 0 or (0x0400 <= link < 0xC000 and link >= txttab):
+                score += 2
+            line = self.memory.read8(txttab + 2) | (self.memory.read8(txttab + 3) << 8)
+            if line <= 63999:
+                score += 1
+            return score
+
+        score_26 = score_base(0x0026)
+        score_28 = score_base(0x0028)
+        # Default to the more common $0028 layout when ambiguous.
+        self.pet_ptr_base = 0x0028 if score_28 >= score_26 else 0x0026
+        return self.pet_ptr_base
 
     def _pet_kernal_success(self) -> None:
         self.a = 0x00

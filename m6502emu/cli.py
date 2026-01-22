@@ -86,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="pet",
         help="I/O profile",
     )
+    parser.add_argument(
+        "--ptr-base",
+        type=parse_addr,
+        default=0x28,
+        help="PET BASIC pointer base address (0x26 or 0x28)",
+    )
     parser.add_argument("--log", help="trace log output file")
     parser.add_argument(
         "--max-steps",
@@ -157,10 +163,14 @@ def main() -> int:
         log_path = Path(args.log)
         logger = TraceLogger(log_path.open("w", encoding="utf-8"))
 
+    if args.ptr_base not in (0x26, 0x28):
+        raise SystemExit("--ptr-base must be 0x26 or 0x28")
+
     write_pid()
     try:
         with StdioConsole() as console:
             cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
+            cpu.pet_ptr_base = args.ptr_base
             cpu.reset(resolve_start_addr(memory, args.start, bin_start))
             try:
                 cpu.run(max_instructions=args.max_steps)
