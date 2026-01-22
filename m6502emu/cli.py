@@ -166,7 +166,9 @@ def main() -> int:
     if args.ptr_base not in (0x26, 0x28):
         raise SystemExit("--ptr-base must be 0x26 or 0x28")
 
-    write_pid()
+    use_pid = args.max_steps is None
+    if use_pid:
+        write_pid()
     try:
         with StdioConsole() as console:
             cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
@@ -177,7 +179,8 @@ def main() -> int:
             except EmulatorExit:
                 return 0
     finally:
-        clear_pid()
+        if use_pid:
+            clear_pid()
     return 0
 
 
