@@ -94,6 +94,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--log", help="trace log output file")
     parser.add_argument(
+        "--pet-screen-capture",
+        action="store_true",
+        help="log writes to PET screen memory ($8000-$83E7)",
+    )
+    parser.add_argument("--dump-mem", help="dump full memory to a binary file")
+    parser.add_argument(
         "--max-steps",
         type=int,
         help="maximum number of instructions to execute before stopping",
@@ -173,6 +179,7 @@ def main() -> int:
         with StdioConsole() as console:
             cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
             cpu.pet_ptr_base = args.ptr_base
+            cpu.pet_screen_capture = args.pet_screen_capture
             cpu.reset(resolve_start_addr(memory, args.start, bin_start))
             try:
                 cpu.run(max_instructions=args.max_steps)
@@ -181,6 +188,8 @@ def main() -> int:
     finally:
         if use_pid:
             clear_pid()
+    if args.dump_mem:
+        Path(args.dump_mem).write_bytes(memory.data)
     return 0
 
 

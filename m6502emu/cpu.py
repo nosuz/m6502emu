@@ -35,6 +35,10 @@ class CPU6502:
     pet_last_filename: str | None = None
     pet_load_prompt_step: int | None = None
     pet_prompt_newline: bool = False
+    pet_screen_base: int = 0x8000
+    pet_screen_size: int = 1000
+    pet_screen_capture: bool = False
+    pet_screen_capture_started: bool = False
     total_steps: int = 0
 
     a: int = 0x00
@@ -57,6 +61,7 @@ class CPU6502:
 
     def __post_init__(self) -> None:
         self.memory.read_override = self._read_override
+        self.memory.write_hook = self._write_hook
 
     def reset(self, start_addr: int) -> None:
         self.pc = start_addr & 0xFFFF
@@ -95,6 +100,28 @@ class CPU6502:
         if self.logger:
             self.logger.log(pc_before, mnemonic)
         handler(self, mode)
+
+    def _write_hook(self, addr: int, value: int) -> None:
+        if not (self.io_profile and self.io_profile.name == "pet" and self.console):
+            return
+        if not (self.pet_screen_base <= addr < self.pet_screen_base + self.pet_screen_size):
+            return
+        if not self.pet_screen_capture:
+            return
+        # Log PET screen writes (screen codes).
+        char = ""
+        if 1 <= value <= 26:
+            char = chr(ord("A") + value - 1)
+        elif 32 <= value <= 126:
+            char = chr(value)
+        suffix = f" '{char}'" if char else ""
+        if not self.pet_screen_capture_started:
+            self.console.write_char(0x0D, translate_cr=True)
+            self.pet_screen_capture_started = True
+        msg = f"[PET SCREEN ${addr:04X}] ${value:02X}{suffix}"
+        for ch in msg:
+            self.console.write_char(ord(ch), translate_cr=False)
+        self.console.write_char(0x0D, translate_cr=True)
 
     def fetch8(self) -> int:
         value = self.memory.read8(self.pc)

@@ -11,6 +11,7 @@ class Memory:
         self.data = bytearray(self.size)
         self.loaded = bytearray(self.size)
         self.read_override = None
+        self.write_hook = None
         self.read_only_ranges: list[tuple[int, int]] = []
 
     def add_read_only_range(self, start: int, end: int) -> None:
@@ -48,3 +49,5 @@ class Memory:
             if start <= masked < end:
                 return
         self.data[masked] = value & 0xFF
+        if self.write_hook is not None:
+            self.write_hook(masked, value & 0xFF)
