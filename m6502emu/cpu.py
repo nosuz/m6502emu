@@ -25,10 +25,17 @@ class CPU6502:
     apple2_ctrl_c_pending: bool = False
     apple2_tape_filename: str | None = None
     apple2_tape_offset: int = 0
+    apple2_tape_buffer: bytes | None = None
+    apple2_save_pending: bool = False
+    apple2_save_size: int = 0
+    apple2_prompt_newline: bool = False
     apple2_last_filename: str | None = None
     apple2_last_op: str | None = None
     apple2_pending_verify: bool = False
     pet_last_filename: str | None = None
+    pet_load_prompt_step: int | None = None
+    pet_prompt_newline: bool = False
+    total_steps: int = 0
 
     a: int = 0x00
     x: int = 0x00
@@ -70,6 +77,7 @@ class CPU6502:
         # no global ctrl-c handling; defer to KERNAL/BIOS routines
         pc_before = self.pc
         self.last_pc = pc_before
+        self.total_steps += 1
         if self.io_profile and self.io_profile.name == "pet":
             if pc_before == 0xFFD8:
                 self._pet_save()
@@ -200,6 +208,10 @@ class CPU6502:
             if self.io_profile.name == "pet":
                 if self._handle_pet_kernal(addr):
                     return
+                if addr == self.io_profile.chrin_addr and self.pet_prompt_newline:
+                    if self.console:
+                        self.console.write_char(0x0D)
+                    self.pet_prompt_newline = False
             if self.io_profile.name == "apple2":
                 if self._handle_apple2_kernal(addr):
                     return
@@ -316,15 +328,18 @@ class CPU6502:
             self.set_flag(self.C_FLAG, False)
             self.op_rts("impl")
             return True
-        if addr == 0xFD6A:  # LINE INPUT (Apple II monitor)
+        if addr in (0xFD67, 0xFD6A):  # LINE INPUT (Apple II monitor)
+            # Fill $0200.. with high-bit chars and return count in X (no CR stored).
+            if self.apple2_prompt_newline and self.console:
+                self.apple2_prompt_newline = False
+                self.console.write_char(0x0D)
             x = 0
+            captured: list[int] = []
             while True:
                 value = self.console.read_char() & 0xFF
                 if 0x61 <= value <= 0x7A:
                     value -= 0x20
-                if value == 0x0A:
-                    value = 0x0D
-                if value == 0x00:
+                if value in (0x00, 0x0A):
                     value = 0x0D
                 if value == 0x03:
                     self.apple2_ctrl_c_pending = True
@@ -332,16 +347,22 @@ class CPU6502:
                 if value in (0x08, 0x7F):
                     if x > 0:
                         x -= 1
+                        if captured:
+                            captured.pop()
                         for ch in (0x08, 0x20, 0x08):
                             self.console.write_char(ch)
-                        continue
+                    continue
+                if value == 0x0D:
+                    self.console.write_char(0x0D)
+                    break
                 self.memory.write8(0x0200 + x, value | 0x80)
+                captured.append(value | 0x80)
                 x = (x + 1) & 0xFF
-                if value == 0x0D or x == 0x00:
-                    if value == 0x0D:
-                        self.console.write_char(0x0D)
+                if x == 0x00:
                     break
                 self.console.write_char(value)
+            # Place a null terminator at the actual line length.
+            self.memory.write8(0x0200 + x, 0x00)
             self.x = x
             self.update_zn(self.x)
             self.set_flag(self.C_FLAG, False)
@@ -417,72 +438,92 @@ class CPU6502:
         if end < start:
             self._apple2_kernal_error(do_rts)
             return
-        pointer_setup = self._apple2_is_pointer_setup()
-        if pointer_setup:
+        length = (end - start + 1) & 0xFFFF
+        if not self.apple2_tape_filename:
             self.apple2_tape_filename = self._prompt_filename("SAVE filename? ")
             self.apple2_tape_offset = 0
             self.apple2_last_filename = self.apple2_tape_filename
-            mode = "wb"
-            offset = 0
-        else:
-            if not self.apple2_tape_filename:
-                self.apple2_tape_filename = self._prompt_filename("SAVE filename? ")
-                self.apple2_tape_offset = 0
-            mode = "ab"
-            offset = self.apple2_tape_offset
+        if not self.apple2_tape_filename:
+            self._apple2_kernal_error(do_rts)
+            return
+        if length <= 3:
+            lo = self.memory.read8(start)
+            hi = self.memory.read8((start + 1) & 0xFFFF)
+            self.apple2_save_size = (hi << 8) | lo
+            self.apple2_save_pending = True
+            self._apple2_kernal_success(do_rts)
+            return
         try:
             data = bytes(self.memory.data[start : end + 1])
+            mode = "wb" if self.apple2_tape_offset == 0 else "ab"
             with Path(self.apple2_tape_filename).open(mode) as handle:
-                if offset:
-                    handle.seek(offset)
                 handle.write(data)
             self.apple2_tape_offset += len(data)
             self._apple2_kernal_success(do_rts)
         except OSError:
             self._apple2_kernal_error(do_rts)
-        if not pointer_setup:
-            self.apple2_tape_filename = None
-            self.apple2_tape_offset = 0
-            self.apple2_last_op = "save"
-            self.apple2_pending_verify = True
+        self.apple2_tape_filename = None
+        self.apple2_tape_offset = 0
+        self.apple2_save_pending = False
+        self.apple2_save_size = 0
+        self.apple2_last_op = "save"
+        self.apple2_pending_verify = True
 
     def _apple2_load(self, do_rts: bool = True) -> None:
         start, end = self._apple2_read_range()
-        pointer_setup = self._apple2_is_pointer_setup()
-        if pointer_setup:
+        length = (end - start + 1) & 0xFFFF
+        if self.apple2_tape_buffer is None:
             if self.apple2_pending_verify and self.apple2_last_filename:
                 self.apple2_tape_filename = self.apple2_last_filename
                 self.apple2_pending_verify = False
-            else:
+            if not self.apple2_tape_filename:
                 self.apple2_tape_filename = self._prompt_filename("LOAD filename? ")
                 self.apple2_last_filename = self.apple2_tape_filename
-            self.apple2_tape_offset = 0
-        elif not self.apple2_tape_filename:
-            self.apple2_tape_filename = self._prompt_filename("LOAD filename? ")
-            self.apple2_tape_offset = 0
-        try:
-            data = Path(self.apple2_tape_filename).read_bytes()
-            length = (end - start + 1) & 0xFFFF
-            if length == 0:
+            if not self.apple2_tape_filename:
                 self._apple2_kernal_error(do_rts)
                 return
-            chunk = data[self.apple2_tape_offset : self.apple2_tape_offset + length]
-            if not chunk:
+            try:
+                raw = Path(self.apple2_tape_filename).read_bytes()
+            except OSError:
                 self._apple2_kernal_error(do_rts)
                 return
-            for offset, value in enumerate(chunk):
-                self.memory.write8(start + offset, value)
-            end = (start + len(chunk) - 1) & 0xFFFF
-            self.memory.write8(0x003E, end & 0xFF)
-            self.memory.write8(0x003F, (end >> 8) & 0xFF)
-            self.apple2_tape_offset += len(chunk)
-            self._apple2_kernal_success(do_rts)
-        except OSError:
+            header_skip = 0
+            if len(raw) >= 7:
+                line_no = raw[5] | (raw[6] << 8)
+                link = raw[3] | (raw[4] << 8)
+                if 0 < line_no <= 10000 and 0x0200 <= link <= 0xCFFF:
+                    header_skip = 3
+            self.apple2_tape_buffer = raw[header_skip:]
+            self.apple2_tape_offset = 0
+        if length == 0:
             self._apple2_kernal_error(do_rts)
-        if not pointer_setup:
-            self.apple2_tape_filename = None
-            self.apple2_tape_offset = 0
-            self.apple2_last_op = "load"
+            return
+        if length <= 3:
+            size = len(self.apple2_tape_buffer) & 0xFFFF
+            self.memory.write8(start, size & 0xFF)
+            self.memory.write8((start + 1) & 0xFFFF, (size >> 8) & 0xFF)
+            if length > 2:
+                self.memory.write8((start + 2) & 0xFFFF, 0x00)
+            self._apple2_kernal_success(do_rts)
+            return
+        chunk = self.apple2_tape_buffer[
+            self.apple2_tape_offset : self.apple2_tape_offset + length
+        ]
+        if not chunk:
+            self._apple2_kernal_error(do_rts)
+            return
+        for offset, value in enumerate(chunk):
+            self.memory.write8(start + offset, value)
+        end = (start + len(chunk) - 1) & 0xFFFF
+        self.memory.write8(0x003E, end & 0xFF)
+        self.memory.write8(0x003F, (end >> 8) & 0xFF)
+        self.apple2_tape_offset += len(chunk)
+        self._apple2_kernal_success(do_rts)
+        self.apple2_prompt_newline = True
+        self.apple2_tape_buffer = None
+        self.apple2_tape_filename = None
+        self.apple2_tape_offset = 0
+        self.apple2_last_op = "load"
 
     def _pet_read_ptrs(self) -> tuple[int, int]:
         base = self._pet_choose_ptr_base()
@@ -566,7 +607,16 @@ class CPU6502:
             self._pet_kernal_error()
 
     def _pet_load(self) -> None:
-        filename = self._prompt_filename("LOAD filename? ")
+        filename = None
+        if self.pet_load_prompt_step is not None and self.pet_last_filename:
+            if self.total_steps - self.pet_load_prompt_step <= 2000:
+                filename = self.pet_last_filename
+            self.pet_load_prompt_step = None
+        if filename is None:
+            filename = self._prompt_filename("LOAD filename? ")
+            if filename:
+                self.pet_last_filename = filename
+                self.pet_load_prompt_step = self.total_steps
         if not filename:
             self._pet_kernal_error()
             return
@@ -583,6 +633,7 @@ class CPU6502:
             self._pet_write_ptrs(load_addr, end, end)
             self.pet_last_filename = filename
             self._pet_kernal_success()
+            self.pet_prompt_newline = True
         except OSError:
             self._pet_kernal_error()
 
