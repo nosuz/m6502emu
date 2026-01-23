@@ -227,6 +227,9 @@ class CPU6502:
                         return
                     self.console.write_char(self.a, translate_cr=True)
                 else:
+                    if (self.a & 0x7F) == 0x0A:
+                        self.op_rts("impl")
+                        return
                     self.console.write_char(self.a, translate_cr=True)
                 self.op_rts("impl")
                 return
@@ -316,13 +319,13 @@ class CPU6502:
                     if value in (0x08, 0x7F):
                         if self.apple2_line_buffer:
                             self.apple2_line_buffer.pop()
-                            for ch in (0x08, 0x20, 0x08):
-                                self.console.write_char(ch)
+                        for ch in (0x08, 0x20, 0x08):
+                            self.console.write_char(ch, translate_cr=False)
                         continue
                     self.apple2_line_buffer.append(value)
                     if value == 0x0D:
                         break
-                    self.console.write_char(value)
+                    self.console.write_char(value, translate_cr=False)
             self.a = self.apple2_line_buffer.pop(0) & 0xFF
             self.update_zn(self.a)
             self.set_flag(self.C_FLAG, False)
@@ -350,17 +353,17 @@ class CPU6502:
                         if captured:
                             captured.pop()
                         for ch in (0x08, 0x20, 0x08):
-                            self.console.write_char(ch)
+                            self.console.write_char(ch, translate_cr=False)
                     continue
                 if value == 0x0D:
-                    self.console.write_char(0x0D)
+                    self.console.write_char(0x0D, translate_cr=True)
                     break
                 self.memory.write8(0x0200 + x, value | 0x80)
                 captured.append(value | 0x80)
                 x = (x + 1) & 0xFF
                 if x == 0x00:
                     break
-                self.console.write_char(value)
+                self.console.write_char(value, translate_cr=False)
             # Place a null terminator at the actual line length.
             self.memory.write8(0x0200 + x, 0x00)
             self.x = x
@@ -369,7 +372,8 @@ class CPU6502:
             self.op_rts("impl")
             return True
         if addr in (0xFB2F, 0xFB40):  # Apple II monitor output variants
-            self.console.write_char(self.a, translate_cr=True)
+            if (self.a & 0x7F) != 0x0A:
+                self.console.write_char(self.a, translate_cr=True)
             self.op_rts("impl")
             return True
         if addr in (0xF689, 0xF800, 0xF819, 0xF828, 0xF864):
