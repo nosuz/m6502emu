@@ -39,7 +39,12 @@ class CPU6502:
     pet_screen_size: int = 1000
     pet_screen_capture: bool = False
     pet_screen_capture_started: bool = False
+    pet_break_requested: bool = False
     total_steps: int = 0
+    break_pending: bool = False
+    break_target: int | None = None
+    iscntc_addr: int | None = None
+    start_addr: int = 0x0000
 
     a: int = 0x00
     x: int = 0x00
@@ -64,7 +69,8 @@ class CPU6502:
         self.memory.write_hook = self._write_hook
 
     def reset(self, start_addr: int) -> None:
-        self.pc = start_addr & 0xFFFF
+        self.start_addr = start_addr & 0xFFFF
+        self.pc = self.start_addr
         self.sp = 0xFD
         self.p = 0x24
         self.halted = False
@@ -79,7 +85,8 @@ class CPU6502:
                 break
 
     def step(self) -> None:
-        # no global ctrl-c handling; defer to KERNAL/BIOS routines
+        # Light ctrl-c polling to support BREAK in tight loops.
+        self._poll_ctrl_c()
         pc_before = self.pc
         self.last_pc = pc_before
         self.total_steps += 1
@@ -100,6 +107,37 @@ class CPU6502:
         if self.logger:
             self.logger.log(pc_before, mnemonic)
         handler(self, mode)
+        if self.break_pending:
+            self.break_pending = False
+            self._break_to_ready()
+
+    def _poll_ctrl_c(self) -> None:
+        if not (self.io_profile and self.console):
+            return
+        if self.io_profile.name == "pet":
+            return
+        value = self.console.read_char_nonblocking()
+        if value is None:
+            return
+        if value == 0x03:
+            if self.io_profile.name == "apple2":
+                self.apple2_ctrl_c_pending = True
+                return
+            self.break_pending = True
+            return
+        self.console.push_back(value)
+
+    def _break_to_ready(self) -> None:
+        target = None
+        if self.break_target is not None:
+            target = self.break_target & 0xFFFF
+        else:
+            lo = self.memory.read8(0x0001)
+            hi = self.memory.read8(0x0002)
+            target = (hi << 8) | lo
+        if target:
+            self.sp = 0xFF
+            self.pc = target & 0xFFFF
 
     def _write_hook(self, addr: int, value: int) -> None:
         if not (self.io_profile and self.io_profile.name == "pet" and self.console):
@@ -231,6 +269,32 @@ class CPU6502:
         return_addr = (self.pc - 1) & 0xFFFF
         self.push8((return_addr >> 8) & 0xFF)
         self.push8(return_addr & 0xFF)
+        if (
+            self.io_profile
+            and self.io_profile.name == "apple2"
+            and self.iscntc_addr is not None
+            and addr == (self.iscntc_addr & 0xFFFF)
+        ):
+            value = None
+            if self.console:
+                value = self.console.read_char_nonblocking()
+            if value == 0x03 or self.apple2_ctrl_c_pending:
+                self.apple2_ctrl_c_pending = False
+                if self.break_target is not None:
+                    # Drop ISCNTC return address so STOP pops NEWSTT's return.
+                    self.sp = (self.sp + 2) & 0xFF
+                    self.a = 0x00
+                    self.update_zn(self.a)
+                    self.set_flag(self.C_FLAG, True)
+                    self.pc = self.break_target & 0xFFFF
+                    return
+            if value is not None and self.console:
+                self.console.push_back(value)
+            self.a = 0x00
+            self.update_zn(self.a)
+            self.set_flag(self.C_FLAG, False)
+            self.op_rts("impl")
+            return
         if self.io_profile and self.console:
             if self.io_profile.name == "pet":
                 if self._handle_pet_kernal(addr):
@@ -292,12 +356,18 @@ class CPU6502:
             self.set_flag(self.C_FLAG, False)
             self.op_rts("impl")
             return True
-        if addr == 0xFFE1:  # ISCNTC
+        if addr in (0xFFE1, 0xFFF1):  # ISCNTC
             value = self.console.read_char_nonblocking()
-            if value == 0x03:
-                self.a = 0x00
-                self.update_zn(self.a)
-                self.set_flag(self.C_FLAG, False)
+            if value == 0x03 or self.pet_break_requested:
+                self.pet_break_requested = False
+                if self.break_target is not None:
+                    # Drop ISCNTC return address so STOP pops NEWSTT's return.
+                    self.sp = (self.sp + 2) & 0xFF
+                    self.a = 0x00
+                    self.update_zn(self.a)
+                    self.set_flag(self.C_FLAG, True)
+                    self.pc = self.break_target & 0xFFFF
+                    return True
                 self.op_rts("impl")
                 return True
             if value is not None:

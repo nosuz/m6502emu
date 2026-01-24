@@ -92,6 +92,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=0x28,
         help="PET BASIC pointer base address (0x26 or 0x28)",
     )
+    parser.add_argument(
+        "--break-target",
+        type=parse_addr,
+        help="address to jump to when Ctrl-C is detected",
+    )
+    parser.add_argument(
+        "--iscntc",
+        type=parse_addr,
+        help="address of ISCNTC routine for Ctrl-C polling",
+    )
     parser.add_argument("--log", help="trace log output file")
     parser.add_argument(
         "--pet-screen-capture",
@@ -180,11 +190,24 @@ def main() -> int:
             cpu = CPU6502(memory=memory, logger=logger, io_profile=profile, console=console)
             cpu.pet_ptr_base = args.ptr_base
             cpu.pet_screen_capture = args.pet_screen_capture
+            cpu.break_target = args.break_target
+            cpu.iscntc_addr = args.iscntc
+            previous_handler = signal.getsignal(signal.SIGINT)
+
+            def _sigint_handler(_signum, _frame) -> None:
+                if cpu.io_profile and cpu.io_profile.name == "pet":
+                    cpu.pet_break_requested = True
+                    return
+                cpu.break_pending = True
+
+            signal.signal(signal.SIGINT, _sigint_handler)
             cpu.reset(resolve_start_addr(memory, args.start, bin_start))
             try:
                 cpu.run(max_instructions=args.max_steps)
             except EmulatorExit:
                 return 0
+            finally:
+                signal.signal(signal.SIGINT, previous_handler)
     finally:
         if use_pid:
             clear_pid()
