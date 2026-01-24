@@ -85,8 +85,8 @@ Run Apple I WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io apple1 \
-  --rom ./6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
-  --start 0xFF00
+  --rom ./6502/asm/wozmon/wozmon-apple1.bin:0xB000 \
+  --start 0xB000
 ```
 
 Run Apple II WozMon:
@@ -94,8 +94,8 @@ Run Apple II WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom ./6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
-  --start 0xFF00
+  --rom ./6502/asm/wozmon/wozmon-apple2.bin:0xB000 \
+  --start 0xB000
 ```
 
 Run PET WozMon:
@@ -103,8 +103,8 @@ Run PET WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom ./6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
-  --start 0xFF00
+  --rom ./6502/asm/wozmon/wozmon-pet.bin:0xB000 \
+  --start 0xB000
 ```
 
 ## MSBASIC
