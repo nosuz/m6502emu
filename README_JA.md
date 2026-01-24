@@ -29,7 +29,7 @@ pip install -e .
 Python から直接実行する場合:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu --help
+PYTHONPATH=. python -m m6502emu --help
 # or
 ./run_m6502emu.sh --help
 ```
@@ -73,8 +73,9 @@ PYTHONPATH=/workspaces python -m m6502emu --help
 WozMon をビルド:
 
 ```bash
-cd /workspaces/6502/asm/wozmon
+cd ./6502/asm/wozmon
 make wozmon-apple1.bin
+make wozmon-apple2.bin
 make wozmon-pet.bin
 ```
 
@@ -83,7 +84,7 @@ Apple I 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io apple1 \
-  --rom /workspaces/6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -92,7 +93,7 @@ Apple II 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -101,7 +102,7 @@ PET 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -112,7 +113,7 @@ PET 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --rom ./msbasic/bin/cbmbasic2.bin:0xC000 \
   --start 0xE123
 ```
 
@@ -121,7 +122,7 @@ PET 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --rom ./msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 ```
 
@@ -138,7 +139,7 @@ PET 版 WozMon の起動:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --rom ./msbasic/bin/cbmbasic2.bin:0xC000 \
   --start 0xE123
 ### COMMODORE BASIC ###
  31743 BYTES FREE
@@ -152,7 +153,7 @@ READY.
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --rom ./msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 
 MEMORY SIZE? # just Enter
@@ -177,7 +178,7 @@ make -C mandelbrot mandelbrot
 ## テスト
 
 ```bash
-PYTHONPATH=/workspaces pytest -q
+PYTHONPATH=. pytest -q
 ```
 
 ## Dev Container

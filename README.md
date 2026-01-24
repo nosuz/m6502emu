@@ -31,7 +31,7 @@ pip install -e .
 Alternatively, run directly with Python:
 
 ```bash
-PYTHONPATH=/workspaces python -m m6502emu --help
+PYTHONPATH=. python -m m6502emu --help
 # or
 ./run_m6502emu.sh --help
 ```
@@ -75,7 +75,7 @@ Stop a running emulator (sends SIGTERM to the stored PID):
 Build WozMon binaries:
 
 ```bash
-cd /workspaces/6502/asm/wozmon
+cd ./6502/asm/wozmon
 make wozmon-apple1.bin
 make wozmon-pet.bin
 ```
@@ -85,7 +85,7 @@ Run Apple I WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io apple1 \
-  --rom /workspaces/6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-apple1.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -94,7 +94,7 @@ Run Apple II WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-apple2.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -103,7 +103,7 @@ Run PET WozMon:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
+  --rom ./6502/asm/wozmon/wozmon-pet.bin:0xFF00 \
   --start 0xFF00
 ```
 
@@ -114,7 +114,7 @@ Run Commodore BASIC 2 (PET profile) using the ROM from `msbasic/bin`:
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --rom ./msbasic/bin/cbmbasic2.bin:0xC000 \
   --start 0xE123
 ```
 
@@ -124,7 +124,7 @@ Run AppleSoft (Apple II profile) using the ROM from `msbasic/orig`:
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --rom ./msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 ```
 
@@ -141,7 +141,7 @@ Mandelbrot sample (BASIC programs):
 ```bash
 ./run_m6502emu.sh \
   --io pet \
-  --rom /workspaces/msbasic/bin/cbmbasic2.bin:0xC000 \
+  --rom ./msbasic/bin/cbmbasic2.bin:0xC000 \
   --start 0xE123
 ### COMMODORE BASIC ###
  31743 BYTES FREE
@@ -155,7 +155,7 @@ READY.
 ```bash
 ./run_m6502emu.sh \
   --io apple2 \
-  --rom /workspaces/msbasic/orig/applesoft.bin:0x0800 \
+  --rom ./msbasic/orig/applesoft.bin:0x0800 \
   --start 0x2755
 
 MEMORY SIZE? # just Enter
@@ -179,7 +179,7 @@ make -C mandelbrot mandelbrot
 ## Tests
 
 ```bash
-PYTHONPATH=/workspaces pytest -q
+PYTHONPATH=. pytest -q
 ```
 
 ## Dev Container
